@@ -1,15 +1,28 @@
+require "open3"
+
 class Track < ApplicationRecord
   # Validations
   validates :title, presence: true
   validates :path, presence: true, uniqueness: true
+  # The slug names the track's directory under the DASH directory and is part
+  # of its public URL, so it must never contain path separators or dots.
+  validates :slug, presence: true, uniqueness: true,
+                   format: { with: /\A[a-zA-Z0-9-]+\z/ }
 
-  # Virtual attributes for DASH URL
-  attr_accessor :dash_url
-
-  # Generates a unique ID from the file path
+  # Generates an ID from the file path
   def self.create_id_from_path(path)
     # Replace non-alphanumeric characters with -
     File.basename(path).gsub(/[^a-zA-Z0-9]/, "-")
+  end
+
+  # Generates a slug for the file that no other track is using. Files with the
+  # same name in different directories (or names that only differ in
+  # punctuation) would otherwise collide and all but the first be dropped.
+  def self.unique_slug_for(path)
+    slug = create_id_from_path(path)
+    return slug unless where(slug: slug).where.not(path: path).exists?
+
+    "#{slug}-#{Digest::SHA256.hexdigest(path)[0, 8]}"
   end
 
   # Checks if the track has a DASH manifest available
@@ -40,19 +53,19 @@ class Track < ApplicationRecord
   # Scans the music directory and loads all tracks
   def self.scan_music_directory
     config = Rails.configuration.dash_config
-    music_dir = config.music_dir
+    music_dir = config.music_dir.to_s
     allowed_exts = config.allowed_exts
 
     tracks_count = 0
-    Dir.glob("#{music_dir}/**/*").each do |path|
-      next if File.directory?(path)
+    Dir.glob("**/*", base: music_dir).sort.each do |relative_path|
+      path = File.join(music_dir, relative_path)
+      next unless File.file?(path)
 
       ext = File.extname(path).downcase
       next unless allowed_exts.include?(ext)
 
       begin
         track_info = extract_track_info(path)
-        next unless track_info
 
         Rails.logger.info("Processing track: #{track_info[:title]}")
 
@@ -62,7 +75,7 @@ class Track < ApplicationRecord
           t.artist = track_info[:artist]
           t.album = track_info[:album]
           t.format = track_info[:format]
-          t.slug = track_info[:slug]
+          t.slug = unique_slug_for(path)
         end
 
         if track.persisted?
@@ -79,59 +92,41 @@ class Track < ApplicationRecord
     tracks_count
   end
 
-  private
-
-  # Extracts metadata from the audio file using ffprobe
+  # Extracts metadata from the audio file using ffprobe. Falls back to the
+  # file name when ffprobe is missing or cannot read the file.
   def self.extract_track_info(file_path)
-    slug = create_id_from_path(file_path)
-    file_name = File.basename(file_path)
+    tags = probe_tags(file_path)
 
-    # Check if a DASH URL already exists for this track
-    dash_url = nil
-    dash_path = Rails.root.join(Rails.configuration.dash_config.dash_dir, slug, "manifest.mpd")
-    dash_url = "/dash/#{slug}/manifest.mpd" if File.exist?(dash_path)
+    {
+      title: tags["title"].presence || File.basename(file_path, ".*"),
+      artist: tags["artist"].presence || "Unknown",
+      album: tags["album"].presence || "Unknown",
+      format: File.extname(file_path).delete(".").downcase,
+      path: file_path
+    }
+  end
+  private_class_method :extract_track_info
 
-    # Use ffprobe to extract metadata
-    # Escape the file path for shell
-    escaped_path = file_path.shellescape
-
-    cmd = [
-      Rails.configuration.dash_config.ffmpeg_path,
+  # Returns the container-level tags of the file with lower-cased keys
+  # (FLAC and Ogg report them as TITLE, ARTIST, ...), or {} on any failure.
+  def self.probe_tags(file_path)
+    # No shell is involved: the path is passed as a single argument, and "--"
+    # keeps a file name starting with "-" from being read as an option.
+    output, status = Open3.capture2(
+      Rails.configuration.dash_config.ffprobe_path.to_s,
       "-v", "quiet",
       "-print_format", "json",
       "-show_format",
-      escaped_path
-    ]
+      "--", file_path,
+      err: File::NULL
+    )
+    return {} unless status.success?
 
-    begin
-      output = `#{cmd.join(" ")}`
-      result = JSON.parse(output)
-
-      tags = result["format"]["tags"] || {}
-      title = tags["title"].presence || File.basename(file_path, ".*")
-      artist = tags["artist"].presence || "Unknown"
-      album = tags["album"].presence || "Unknown"
-
-      {
-        title: title,
-        artist: artist,
-        album: album,
-        format: File.extname(file_path).delete(".").downcase,
-        path: file_path,
-        slug: slug,
-        dash_url: dash_url
-      }
-    rescue => e
-      # If ffprobe fails, use the filename for basic information
-      {
-        title: File.basename(file_path, ".*"),
-        artist: "Unknown",
-        album: "Unknown",
-        format: File.extname(file_path).delete(".").downcase,
-        path: file_path,
-        slug: slug,
-        dash_url: dash_url
-      }
-    end
+    tags = JSON.parse(output).dig("format", "tags")
+    tags.is_a?(Hash) ? tags.transform_keys(&:downcase) : {}
+  rescue JSON::ParserError, SystemCallError => e
+    Rails.logger.warn("Could not read metadata from #{file_path}: #{e.message}")
+    {}
   end
+  private_class_method :probe_tags
 end

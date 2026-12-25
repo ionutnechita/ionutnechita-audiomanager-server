@@ -9,7 +9,8 @@ DashConfig = Struct.new(
  :ffmpeg_path,
  :mp4box_path,
  :audio_bitrates,
- :segment_duration
+ :segment_duration,
+ :ffprobe_path
 )
 
 # Initialize the configuration
@@ -22,7 +23,7 @@ config = Rails.application.config.dash_config
 config.music_dir = ENV["MUSIC_DIR"] || Rails.root.join("music_library")
 
 # Directory for DASH content
-config.dash_dir = Rails.root.join("public", "dash")
+config.dash_dir = ENV["DASH_DIR"] || Rails.root.join("public", "dash")
 
 # Allowed extensions for audio files
 config.allowed_exts = [ ".mp3", ".flac", ".wav", ".ogg", ".m4a" ]
@@ -30,8 +31,9 @@ config.allowed_exts = [ ".mp3", ".flac", ".wav", ".ogg", ".m4a" ]
 # Maximum number of workers for parallel processing
 config.max_workers = ENV["MAX_WORKERS"] ? ENV["MAX_WORKERS"].to_i : Concurrent.processor_count
 
-# Paths for ffmpeg and MP4Box
-config.ffmpeg_path = "ffmpeg"
+# Paths for ffmpeg (conversion), ffprobe (metadata) and MP4Box
+config.ffmpeg_path = ENV["FFMPEG_PATH"] || "ffmpeg"
+config.ffprobe_path = ENV["FFPROBE_PATH"] || "ffprobe"
 config.mp4box_path = "MP4Box"
 
 # Audio bitrates for adaptation
@@ -41,18 +43,13 @@ config.audio_bitrates = [ "512k", "256k", "90k" ]
 config.segment_duration = 4
 
 # Check that necessary executables are available
-begin
- `#{config.ffmpeg_path} -version`
- Rails.logger.info "FFmpeg found: #{config.ffmpeg_path}"
-rescue Errno::ENOENT
- Rails.logger.warn "Warning: FFmpeg was not found in PATH. Conversions will fail."
-end
-
-begin
- `#{config.mp4box_path} -version`
- Rails.logger.info "MP4Box found: #{config.mp4box_path}"
-rescue Errno::ENOENT
- Rails.logger.warn "Warning: MP4Box was not found in PATH. Conversions will fail."
+{ "FFmpeg" => config.ffmpeg_path, "ffprobe" => config.ffprobe_path }.each do |name, path|
+  if system(path.to_s, "-version", out: File::NULL, err: File::NULL).nil?
+    Rails.logger.warn "Warning: #{name} was not found (#{path}). " \
+                      "Conversions and metadata extraction need it."
+  else
+    Rails.logger.info "#{name} found: #{path}"
+  end
 end
 
 # Ensure necessary directories exist

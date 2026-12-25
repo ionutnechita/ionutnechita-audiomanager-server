@@ -1,0 +1,144 @@
+require "test_helper"
+
+class TrackTest < ActiveSupport::TestCase
+  include DashDirectories
+
+  def build_track(**attributes)
+    Track.new({ title: "Song", path: "/music/song.mp3", slug: "song-mp3" }.merge(attributes))
+  end
+
+  # Installs a fake ffprobe that prints +output+ and records its arguments,
+  # one per line, so tests can check how the file path was passed.
+  def stub_ffprobe(output, exit_status: 0)
+    @ffprobe_args = File.join(@tmp_root, "ffprobe-args")
+    script = File.join(@tmp_root, "ffprobe")
+    File.write(script, <<~SH)
+      #!/bin/sh
+      printf '%s\\n' "$@" > '#{@ffprobe_args}'
+      cat <<'JSON'
+      #{output}
+      JSON
+      exit #{exit_status}
+    SH
+    File.chmod(0o755, script)
+    Rails.configuration.dash_config.ffprobe_path = script
+  end
+
+  test "is valid with a title, path and slug" do
+    assert build_track.valid?
+  end
+
+  test "requires a title, a path and a slug" do
+    track = Track.new
+
+    assert_not track.valid?
+    assert_includes track.errors[:title], "can't be blank"
+    assert_includes track.errors[:path], "can't be blank"
+    assert_includes track.errors[:slug], "can't be blank"
+  end
+
+  test "requires a unique path and slug" do
+    build_track.save!
+
+    assert_includes build_track(slug: "other").tap(&:valid?).errors[:path], "has already been taken"
+    assert_includes build_track(path: "/music/other.mp3").tap(&:valid?).errors[:slug], "has already been taken"
+  end
+
+  test "rejects slugs that could escape the DASH directory" do
+    [ "../etc", "a/b", "a.b", "a b", "song\n" ].each do |slug|
+      assert_not build_track(slug: slug).valid?, "expected #{slug.inspect} to be invalid"
+    end
+  end
+
+  test "create_id_from_path keeps only letters, digits and dashes of the file name" do
+    assert_equal "My-Song--live--mp3", Track.create_id_from_path("/music/a b/My Song (live).mp3")
+  end
+
+  test "unique_slug_for disambiguates files that share a file name" do
+    build_track(path: "/music/a/song.mp3").save!
+
+    assert_equal "song-mp3", Track.unique_slug_for("/music/a/song.mp3")
+    slug = Track.unique_slug_for("/music/b/song.mp3")
+    assert_match(/\Asong-mp3-[0-9a-f]{8}\z/, slug)
+    assert_equal slug, Track.unique_slug_for("/music/b/song.mp3")
+  end
+
+  test "dash_ready? and dash_url depend on the manifest being on disk" do
+    track = build_track
+
+    assert_not track.dash_ready?
+    assert_nil track.dash_url
+    assert_equal({ status: "not_started" }, track.dash_status)
+
+    write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+
+    assert track.dash_ready?
+    assert_equal "/dash/song-mp3/manifest.mpd", track.dash_url
+    assert_equal({ status: "ready", url: "/dash/song-mp3/manifest.mpd" }, track.dash_status)
+  end
+
+  test "scan_music_directory imports audio files and skips everything else" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("album/one.mp3")
+    write_music_file("album/two.FLAC")
+    write_music_file("album/cover.jpg")
+    write_music_file("notes.txt")
+
+    assert_equal 2, Track.scan_music_directory
+
+    assert_equal [ "one", "two" ], Track.order(:title).pluck(:title)
+    two = Track.find_by!(title: "two")
+    assert_equal File.join(@music_dir, "album/two.FLAC"), two.path
+    assert_equal "flac", two.format
+    assert_equal "Unknown", two.artist
+    assert_equal "Unknown", two.album
+    assert_equal "two-FLAC", two.slug
+  end
+
+  test "scan_music_directory is idempotent" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one.mp3")
+
+    assert_equal 1, Track.scan_music_directory
+    assert_no_difference -> { Track.count } do
+      assert_equal 1, Track.scan_music_directory
+    end
+  end
+
+  test "scan_music_directory imports files that share a file name" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("a/song.mp3")
+    write_music_file("b/song.mp3")
+
+    assert_equal 2, Track.scan_music_directory
+    assert_equal 2, Track.count
+    assert_equal 2, Track.distinct.count(:slug)
+  end
+
+  test "scan_music_directory reads tags from ffprobe" do
+    stub_ffprobe('{"format": {"tags": {"TITLE": "Real Title", "artist": "Someone", "album": ""}}}')
+    path = write_music_file("it's a $(touch pwned) `song`; -x.mp3")
+
+    assert_equal 1, Track.scan_music_directory
+
+    track = Track.sole
+    assert_equal "Real Title", track.title
+    assert_equal "Someone", track.artist
+    assert_equal "Unknown", track.album
+    # The path reaches ffprobe as one untouched argument, after "--".
+    assert_equal [ "--", path ], File.readlines(@ffprobe_args, chomp: true).last(2)
+    assert_empty Dir.glob("**/pwned", base: @tmp_root)
+  end
+
+  test "scan_music_directory falls back to the file name when ffprobe is missing or prints garbage" do
+    write_music_file("one.mp3")
+    Rails.configuration.dash_config.ffprobe_path = File.join(@tmp_root, "no-such-ffprobe")
+    assert_equal 1, Track.scan_music_directory
+    assert_equal "one", Track.sole.title
+
+    Track.delete_all
+    stub_ffprobe("not json")
+    assert_equal 1, Track.scan_music_directory
+    assert_equal "one", Track.sole.title
+  end
+end
