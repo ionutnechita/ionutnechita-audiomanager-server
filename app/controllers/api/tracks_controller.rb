@@ -1,5 +1,7 @@
 module Api
   class TracksController < ApplicationController
+    SCAN_RUNNING = Concurrent::AtomicBoolean.new(false)
+
     # GET /api/tracks
     # Returns the list of tracks
     def index
@@ -8,11 +10,26 @@ module Api
     end
 
     # POST /api/tracks/rescan
-    # Rescans the music directory
+    # Rescans the music directory in the background. Only one scan runs at a
+    # time in this process; requests made meanwhile do not start another.
     def rescan
+      unless SCAN_RUNNING.make_true
+        return render json: {
+          status: "success",
+          message: "Rescanning is already in progress"
+        }
+      end
+
       Thread.new do
-        count = Track.scan_music_directory
-        Rails.logger.info "Found #{count} tracks after rescanning"
+        # The executor returns the thread's database connection to the pool.
+        Rails.application.executor.wrap do
+          count = Track.scan_music_directory
+          Rails.logger.info "Found #{count} tracks after rescanning"
+        end
+      rescue => e
+        Rails.logger.error "Rescanning failed: #{e.class}: #{e.message}"
+      ensure
+        SCAN_RUNNING.make_false
       end
 
       render json: {
