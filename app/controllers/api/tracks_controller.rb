@@ -2,6 +2,8 @@ module Api
   class TracksController < ApplicationController
     SCAN_RUNNING = Concurrent::AtomicBoolean.new(false)
 
+    before_action :require_api_token, only: :rescan
+
     # GET /api/tracks
     # Returns the list of tracks
     def index

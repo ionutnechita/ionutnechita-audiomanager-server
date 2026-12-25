@@ -1,5 +1,7 @@
 module Api
   class DashController < ApplicationController
+    before_action :require_api_token, only: :prepare_dash
+
     # POST /api/prepare-dash
     # Prepares a track for DASH streaming
     def prepare_dash
