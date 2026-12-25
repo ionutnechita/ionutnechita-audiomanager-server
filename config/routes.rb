@@ -28,35 +28,15 @@ Rails.application.routes.draw do
     get "/stream/:id", to: "dash#stream"
   end
 
-  # Route for serving DASH files
-  get "/dash/*path", to: proc { |env|
-    # Extract the path after "/dash/"
-    path = env["PATH_INFO"].sub("/dash/", "")
-    # Serve the file from the DASH directory
-    dash_path = Rails.root.join("public", "dash", path).to_s
-
-    if File.exist?(dash_path)
-      # Set the correct Content-Type based on extension
-      content_type = case File.extname(dash_path).downcase
-      when ".mpd"
-                       "application/dash+xml"
-      when ".m3u8"
-                       "application/vnd.apple.mpegurl"
-      when ".ts"
-                       "video/mp2t"
-      when ".m4s"
-                       "video/iso.segment"
-      else
-                       "application/octet-stream"
-      end
-
-      [ 200, {
-        "Content-Type" => content_type,
-        "Access-Control-Allow-Origin" => "*"
-      }, [ File.read(dash_path) ] ]
-    else
-      [ 404, { "Content-Type" => "text/plain" }, [ "Not Found" ] ]
-    end
+  # Route for serving DASH files. Rack::Files resolves the requested path inside
+  # the DASH directory only (no "..", no absolute paths), sets the Content-Type
+  # from the extension and supports HEAD and Range requests.
+  get "/dash/*path", format: false, to: proc { |env|
+    files = Rack::Files.new(Rails.configuration.dash_config.dash_dir.to_s)
+    status, headers, body = files.call(env.merge("PATH_INFO" => env["PATH_INFO"].delete_prefix("/dash")))
+    # Answer misses here instead of letting the router cascade to a routing error.
+    headers.delete("x-cascade")
+    [ status, headers, body ]
   }
 
   # Route for root (will serve index.html from the public directory)

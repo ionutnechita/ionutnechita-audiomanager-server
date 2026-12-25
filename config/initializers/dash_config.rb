@@ -61,3 +61,12 @@ FileUtils.mkdir_p(config.music_dir) unless Dir.exist?(config.music_dir)
 
 Rails.logger.info "DASH Config: Music dir: #{config.music_dir}"
 Rails.logger.info "DASH Config: DASH dir: #{config.dash_dir}"
+
+# Content types for DASH/HLS files, used both by the /dash route and by the
+# static file server. Rack does not know about .m4s segments out of the box.
+Rack::Mime::MIME_TYPES.merge!(
+  ".mpd" => "application/dash+xml",
+  ".m3u8" => "application/vnd.apple.mpegurl",
+  ".ts" => "video/mp2t",
+  ".m4s" => "video/iso.segment"
+)

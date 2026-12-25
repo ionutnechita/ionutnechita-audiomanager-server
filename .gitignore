@@ -30,3 +30,7 @@
 
 # Ignore master key for decrypting credentials and more.
 /config/master.key
+
+# Music library and generated DASH content are local data, not source.
+/music_library/
+/public/dash/
