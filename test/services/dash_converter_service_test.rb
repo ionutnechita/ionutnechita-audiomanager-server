@@ -140,4 +140,37 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_equal({ status: "error", error: "Error creating DASH manifest (ffmpeg timed out)" }, track.dash_status)
     assert_empty Dir.children(@dash_dir)
   end
+
+  test "removes scratch directories that a killed conversion left behind" do
+    stub_ffmpeg_success
+    track = create_track
+    age = ->(relative_path, time) { File.utime(time.to_time, time.to_time, File.join(@dash_dir, relative_path)) }
+    write_dash_file("song-mp3.tmp-0123abcd/stream.m4s", "partial")
+    write_dash_file("other-flac.tmp-89ef4567/manifest.mpd", "partial")
+    write_dash_file("slow-wav.tmp-11112222/stream.m4s", "still being written")
+    write_dash_file("live-ogg.tmp-33334444/stream.m4s", "still being written")
+    write_dash_file("old-mp3/manifest.mpd", "<MPD/>")
+    age.call("song-mp3.tmp-0123abcd", 1.day.ago)
+    age.call("other-flac.tmp-89ef4567", 3.hours.ago)
+    # Within the ffmpeg time limit (one hour) plus the safety margin: the
+    # conversion may still be running.
+    age.call("slow-wav.tmp-11112222", 90.minutes.ago)
+    age.call("old-mp3", 1.year.ago)
+
+    assert DashConverterService.new(track).convert_to_dash
+
+    assert_equal [ "live-ogg.tmp-33334444", "old-mp3", "slow-wav.tmp-11112222", "song-mp3" ],
+                 Dir.children(@dash_dir).sort
+  end
+
+  test "the age at which a scratch directory is removed follows the ffmpeg time limit" do
+    stub_ffmpeg_success
+    Rails.configuration.dash_config.ffmpeg_timeout = 6.hours.to_i
+    write_dash_file("other-flac.tmp-89ef4567/manifest.mpd", "partial")
+    File.utime(5.hours.ago.to_time, 5.hours.ago.to_time, File.join(@dash_dir, "other-flac.tmp-89ef4567"))
+
+    assert DashConverterService.new(create_track).convert_to_dash
+
+    assert_includes Dir.children(@dash_dir), "other-flac.tmp-89ef4567"
+  end
 end

@@ -1,6 +1,34 @@
 class DashConverterService
   attr_reader :track, :output_dir, :manifest_path, :config
 
+  # Scratch directories are named "<slug>.tmp-<8 hex digits>". A slug never
+  # contains a dot, so the pattern cannot match a converted track.
+  WORK_DIR_PATTERN = /\A[a-zA-Z0-9-]+\.tmp-\h{8}\z/
+
+  # A scratch directory is abandoned once it has been left untouched for this
+  # much longer than a conversion can take (the ffmpeg time limit).
+  STALE_WORK_DIR_MARGIN = 1.hour
+
+  # Removes the scratch directories of conversions whose worker was killed
+  # before it could clean up. A directory that a running conversion may still
+  # be using is never old enough to be removed.
+  def self.remove_stale_work_dirs
+    config = Rails.configuration.dash_config
+    dash_dir = Rails.root.join(config.dash_dir).to_s
+    cutoff = Time.current - config.ffmpeg_timeout - STALE_WORK_DIR_MARGIN
+
+    Dir.children(dash_dir).grep(WORK_DIR_PATTERN).each do |name|
+      path = File.join(dash_dir, name)
+      stat = File.lstat(path)
+      next unless stat.directory? && stat.mtime < cutoff
+
+      Rails.logger.info("Removing abandoned conversion directory #{path}")
+      FileUtils.rm_rf(path)
+    end
+  rescue SystemCallError => e
+    Rails.logger.warn("Could not clean up abandoned conversion directories: #{e.message}")
+  end
+
   def initialize(track)
     @track = track
     @config = Rails.configuration.dash_config
@@ -10,6 +38,7 @@ class DashConverterService
 
   def convert_to_dash
     track.set_dash_status(status: "processing")
+    self.class.remove_stale_work_dirs
 
     # ffmpeg writes a first manifest long before it has finished, and a track
     # counts as ready as soon as its manifest exists. The conversion therefore
