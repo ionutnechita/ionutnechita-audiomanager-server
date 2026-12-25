@@ -25,4 +25,3 @@ gem "solid_queue"
 gem "sqlite3"
 gem "thruster"
 gem "tzinfo-data"
-
