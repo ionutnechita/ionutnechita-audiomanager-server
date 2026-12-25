@@ -90,12 +90,15 @@ class Track < ApplicationRecord
     tracks_count = 0
     Dir.glob("**/*", base: music_dir).sort.each do |relative_path|
       path = File.join(music_dir, relative_path)
-      next unless File.file?(path)
-
-      ext = File.extname(path).downcase
-      next unless allowed_exts.include?(ext)
 
       begin
+        next unless File.file?(path)
+
+        # A file name that is not valid UTF-8 makes downcase raise; that must
+        # only skip this file, not end the scan.
+        ext = File.extname(path).downcase
+        next unless allowed_exts.include?(ext)
+
         track_info = extract_track_info(path)
 
         Rails.logger.info("Processing track: #{track_info[:title]}")

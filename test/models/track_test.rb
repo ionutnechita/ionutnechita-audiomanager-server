@@ -128,6 +128,17 @@ class TrackTest < ActiveSupport::TestCase
     assert_equal 2, Track.distinct.count(:slug)
   end
 
+  test "scan_music_directory skips file names that are not valid UTF-8 and carries on" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("a.mp3")
+    write_music_file("b.MP\xFF".b)
+    write_music_file("c\xE9.mp3".b)
+    write_music_file("d.mp3")
+
+    assert_equal 2, Track.scan_music_directory
+    assert_equal [ "a", "d" ], Track.order(:title).pluck(:title)
+  end
+
   test "scan_music_directory reads tags from ffprobe" do
     stub_ffprobe('{"format": {"tags": {"TITLE": "Real Title", "artist": "Someone", "album": ""}}}')
     path = write_music_file("it's a $(touch pwned) `song`; -x.mp3")
