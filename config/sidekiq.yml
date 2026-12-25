@@ -1,9 +1,15 @@
 ---
-:concurrency: <%= ENV.fetch("SIDEKIQ_CONCURRENCY") { Concurrent.processor_count } %>
+# Sidekiq reads this file before it loads the application, so only the Ruby
+# standard library is available in the ERB tags.
+:concurrency: <%= ENV.fetch("SIDEKIQ_CONCURRENCY") { require "etc"; Etc.nprocessors } %>
 :queues:
  - [dash_conversion, 5]
  - [default, 1]
 
+# Read by the sidekiq-scheduler gem, which is not in the Gemfile: until it (or
+# another scheduler) is added, PendingConversionsCheckJob is not run
+# periodically. Stuck conversions can still be requested again through
+# POST /api/prepare-dash once they are 30 minutes old.
 :scheduler:
  :schedule:
    check_pending_conversions:
