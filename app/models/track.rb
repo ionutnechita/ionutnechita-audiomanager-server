@@ -42,7 +42,9 @@ class Track < ApplicationRecord
   def dash_status
     status = Rails.cache.read("dash_status:#{id}")
     return { status: "ready", url: dash_url } if dash_ready?
-    return { status: "not_started" } if status.nil?
+    # A cached "ready" outlives the files when the DASH directory is emptied;
+    # without a manifest there is nothing to play, so the track starts over.
+    return { status: "not_started" } if status.nil? || status[:status] == "ready"
     status
   end
 

@@ -77,6 +77,18 @@ class TrackTest < ActiveSupport::TestCase
     assert_equal({ status: "ready", url: "/dash/song-mp3/manifest.mpd" }, track.dash_status)
   end
 
+  test "dash_status does not report ready once the manifest has been deleted" do
+    track = build_track.tap(&:save!)
+    manifest = write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+    track.set_dash_status(status: "ready", url: "/dash/song-mp3/manifest.mpd")
+
+    File.delete(manifest)
+
+    assert_nil track.dash_url
+    assert_equal({ status: "not_started" }, track.dash_status)
+    assert track.claim_dash_conversion
+  end
+
   test "a processing status is only current for a limited time" do
     track = build_track.tap(&:save!)
 
