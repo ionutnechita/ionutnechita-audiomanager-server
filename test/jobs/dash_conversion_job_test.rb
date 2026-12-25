@@ -28,4 +28,18 @@ class DashConversionJobTest < ActiveJob::TestCase
     end
     assert_equal "error", track.dash_status[:status]
   end
+
+  test "gives up after three attempts without raising" do
+    track = create_track
+    attempts = File.join(@tmp_root, "attempts")
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", "echo x >> '#{attempts}'; exit 1")
+
+    assert_nothing_raised do
+      perform_enqueued_jobs { DashConversionJob.perform_later(track.id) }
+    end
+
+    assert_equal 3, File.readlines(attempts).size
+    assert_no_enqueued_jobs
+    assert_equal "error", track.dash_status[:status]
+  end
 end

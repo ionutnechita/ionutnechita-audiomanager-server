@@ -1,8 +1,12 @@
 class DashConversionJob < ApplicationJob
   queue_as :dash_conversion
 
-  # Instead of an array, use a constant option or a specific method for delay
-  retry_on StandardError, attempts: 3, wait: 5.seconds
+  # Try a failing conversion three times, then give up. The block keeps the
+  # error from reaching the queue backend, which would otherwise start its own
+  # retry cycle (Sidekiq retries for weeks) for a file that cannot be converted.
+  retry_on StandardError, attempts: 3, wait: 5.seconds do |job, error|
+    Rails.logger.error("DashConversionJob: Giving up on track_id=#{job.arguments.first}: #{error.message}")
+  end
 
   def perform(track_id)
     Rails.logger.info("DashConversionJob: Starting processing for track_id=#{track_id}")
