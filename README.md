@@ -101,6 +101,8 @@ Environment variables, all optional unless noted:
 | `DASH_DIR` | `public/dash/` in the app | Directory the converted tracks are written to and served from. |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg executable used for conversions. |
 | `FFPROBE_PATH` | `ffprobe` | ffprobe executable used to read tags. |
+| `FFMPEG_TIMEOUT` | `3600` | Seconds a conversion may run before ffmpeg is killed and the track is marked as failed. |
+| `FFPROBE_TIMEOUT` | `30` | Seconds ffprobe may take to read the tags of one file; after that the file is imported without tags. |
 | `API_TOKEN` | unset | Bearer token required for rescans and conversions (see above). |
 | `CORS_ORIGINS` | `*` | Comma-separated list of origins allowed to call the API from a browser. |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis used by Sidekiq. |

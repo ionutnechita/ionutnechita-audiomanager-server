@@ -1,5 +1,3 @@
-require "open3"
-
 class Track < ApplicationRecord
   # Validations
   validates :title, presence: true
@@ -146,19 +144,22 @@ class Track < ApplicationRecord
   def self.probe_tags(file_path)
     # No shell is involved: the path is passed as a single argument, and "--"
     # keeps a file name starting with "-" from being read as an option.
-    output, status = Open3.capture2(
-      Rails.configuration.dash_config.ffprobe_path.to_s,
+    # ffprobe can hang on a damaged file or an unresponsive mount; the time
+    # limit keeps one such file from blocking the whole scan.
+    config = Rails.configuration.dash_config
+    output, _stderr, status = BoundedCommand.capture(
+      config.ffprobe_path.to_s,
       "-v", "quiet",
       "-print_format", "json",
       "-show_format",
       "--", file_path,
-      err: File::NULL
+      timeout: config.ffprobe_timeout
     )
     return {} unless status.success?
 
     tags = JSON.parse(output).dig("format", "tags")
     tags.is_a?(Hash) ? tags.transform_keys(&:downcase) : {}
-  rescue JSON::ParserError, SystemCallError => e
+  rescue JSON::ParserError, SystemCallError, BoundedCommand::TimedOut => e
     Rails.logger.warn("Could not read metadata from #{file_path}: #{e.message}")
     {}
   end

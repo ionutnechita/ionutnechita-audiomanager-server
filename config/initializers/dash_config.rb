@@ -10,7 +10,9 @@ DashConfig = Struct.new(
  :mp4box_path,
  :audio_bitrates,
  :segment_duration,
- :ffprobe_path
+ :ffprobe_path,
+ :ffmpeg_timeout,
+ :ffprobe_timeout
 )
 
 # Initialize the configuration
@@ -35,6 +37,12 @@ config.max_workers = ENV["MAX_WORKERS"] ? ENV["MAX_WORKERS"].to_i : Concurrent.p
 config.ffmpeg_path = ENV["FFMPEG_PATH"] || "ffmpeg"
 config.ffprobe_path = ENV["FFPROBE_PATH"] || "ffprobe"
 config.mp4box_path = "MP4Box"
+
+# Time limits in seconds, after which the command is killed. A conversion of a
+# long track legitimately takes a while; reading tags does not.
+seconds = ->(value, default) { value.to_f.positive? ? value.to_f : default }
+config.ffmpeg_timeout = seconds.call(ENV["FFMPEG_TIMEOUT"], 3600)
+config.ffprobe_timeout = seconds.call(ENV["FFPROBE_TIMEOUT"], 30)
 
 # Audio bitrates for adaptation
 config.audio_bitrates = [ "512k", "256k", "90k" ]

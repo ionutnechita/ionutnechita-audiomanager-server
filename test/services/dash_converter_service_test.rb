@@ -122,4 +122,22 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_equal "error", status[:status]
     assert_no_match(/no-such-ffmpeg/, status[:error])
   end
+
+  test "kills an ffmpeg that runs past the time limit and leaves the track in an error state" do
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
+      for last; do :; done
+      echo '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>' > "$last"
+      sleep 30
+    SH
+    Rails.configuration.dash_config.ffmpeg_timeout = 0.2
+    track = create_track
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    assert_not DashConverterService.new(track).convert_to_dash
+
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 10
+    assert_not track.dash_ready?
+    assert_equal({ status: "error", error: "Error creating DASH manifest (ffmpeg timed out)" }, track.dash_status)
+    assert_empty Dir.children(@dash_dir)
+  end
 end

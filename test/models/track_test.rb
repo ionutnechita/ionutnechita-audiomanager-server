@@ -165,4 +165,18 @@ class TrackTest < ActiveSupport::TestCase
     assert_equal 1, Track.scan_music_directory
     assert_equal "one", Track.sole.title
   end
+
+  test "scan_music_directory gives up on an ffprobe that hangs and imports the file without tags" do
+    Rails.configuration.dash_config.ffprobe_path = write_script("ffprobe", "sleep 30")
+    Rails.configuration.dash_config.ffprobe_timeout = 0.2
+    write_music_file("one.mp3")
+    write_music_file("two.mp3")
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    assert_equal 2, Track.scan_music_directory
+
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 10
+    assert_equal [ "one", "two" ], Track.order(:title).pluck(:title)
+    assert_equal [ "Unknown" ], Track.distinct.pluck(:artist)
+  end
 end

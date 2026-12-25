@@ -1,5 +1,3 @@
-require "open3"
-
 class DashConverterService
   attr_reader :track, :output_dir, :manifest_path, :config
 
@@ -47,7 +45,8 @@ class DashConverterService
     begin
       FileUtils.mkdir_p(work_dir)
 
-      stdout, stderr, status = Open3.capture3(*cmd)
+      # A conversion that hangs would otherwise occupy a worker forever.
+      _stdout, stderr, status = BoundedCommand.capture(*cmd, timeout: config.ffmpeg_timeout)
 
       unless status.success?
         # ffmpeg's output contains file system paths, so it goes to the log
@@ -66,6 +65,10 @@ class DashConverterService
       Rails.logger.info("Track #{track.title} has been successfully converted to VLC-compatible DASH format")
 
       true
+    rescue BoundedCommand::TimedOut => e
+      Rails.logger.error("Error creating DASH manifest: #{e.message}")
+      track.set_dash_status(status: "error", error: "Error creating DASH manifest (ffmpeg timed out)")
+      false
     rescue => e
       Rails.logger.error("Error processing DASH: #{e.message}")
       Rails.logger.error(e.backtrace.join("\n"))
