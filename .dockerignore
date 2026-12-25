@@ -43,3 +43,7 @@
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*
+
+# Ignore the local music library and generated DASH content.
+/music_library/
+/public/dash/
