@@ -31,13 +31,32 @@ module DashDirectories
       @original_dash_config = config.dup
       config.music_dir = @music_dir
       config.dash_dir = @dash_dir
+
+      # The test environment uses the null store, but the conversion status
+      # lives in the cache.
+      @original_cache = Rails.cache
+      Rails.cache = ActiveSupport::Cache::MemoryStore.new
     end
 
     teardown do
       config = Rails.configuration.dash_config
       @original_dash_config.each_pair { |key, value| config[key] = value }
+      Rails.cache = @original_cache
       FileUtils.remove_entry(@tmp_root)
     end
+  end
+
+  def create_track(**attributes)
+    Track.create!({ title: "Song", artist: "Artist", album: "Album", format: "mp3",
+                    path: File.join(@music_dir, "song.mp3"), slug: "song-mp3" }.merge(attributes))
+  end
+
+  # Installs an executable shell script standing in for ffmpeg or ffprobe.
+  def write_script(name, body)
+    path = File.join(@tmp_root, name)
+    File.write(path, "#!/bin/sh\n#{body}\n")
+    File.chmod(0o755, path)
+    path
   end
 
   def write_dash_file(relative_path, content)

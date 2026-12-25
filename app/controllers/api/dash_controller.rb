@@ -5,7 +5,7 @@ module Api
     def prepare_dash
       track_id = dash_params[:track_id]
 
-      unless track_id
+      if track_id.blank?
         return render json: { error: "Track ID is required" }, status: :bad_request
       end
 
@@ -14,9 +14,11 @@ module Api
         return render json: { error: "Track not found" }, status: :not_found
       end
 
+      # Nothing to do if the manifest already exists
+      return render json: track.dash_status if track.dash_ready?
+
       # Check if the track is already being processed
-      status = track.dash_status
-      if status[:status] == "processing"
+      if track.dash_processing?
         return render json: {
           status: "processing",
           message: "Track is already being processed"
@@ -64,8 +66,9 @@ module Api
 
     private
 
+    # Accepts { "track": { "track_id": 1 } }; anything else yields no track_id.
     def dash_params
-      params.require(:track).permit(:track_id)
+      params.fetch(:track, {}).then { |track| track.respond_to?(:permit) ? track.permit(:track_id) : {} }
     end
   end
 end

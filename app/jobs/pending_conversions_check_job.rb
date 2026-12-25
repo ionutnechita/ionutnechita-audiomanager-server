@@ -1,22 +1,21 @@
 class PendingConversionsCheckJob < ApplicationJob
   queue_as :default
 
+  # Re-queues conversions that have been "processing" for too long, which
+  # happens when a worker dies mid-conversion or the job is lost.
   def perform
-    # Find tracks that have been in "processing" state for too long
-    # (for example, more than 30 minutes)
-    processing_too_long = Track.where(status: "processing")
-                               .where("updated_at < ?", 30.minutes.ago)
+    stuck = 0
 
-    processing_too_long.each do |track|
+    Track.find_each do |track|
+      next unless track.dash_processing_stale?
+
       Rails.logger.info "Found stuck conversion for track: #{track.id} - #{track.title}"
+      stuck += 1
 
-      # Reset status or retry conversion
-      track.set_dash_status(status: "error", error: "Conversion timed out")
-
-      # Optionally, re-queue the conversion
+      track.set_dash_status(status: "processing")
       DashConversionJob.perform_later(track.id)
     end
 
-    Rails.logger.info "Checked #{processing_too_long.count} pending conversions"
+    Rails.logger.info "Re-queued #{stuck} stuck conversions"
   end
 end

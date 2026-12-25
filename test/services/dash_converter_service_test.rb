@@ -1,0 +1,82 @@
+require "test_helper"
+
+class DashConverterServiceTest < ActiveSupport::TestCase
+  include DashDirectories
+
+  FFMPEG_MANIFEST = <<~XML.freeze
+    <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">
+      <AdaptationSet id="0">
+        <Representation id="0" bandwidth="80000">
+          <SegmentTemplate timescale="48000" initialization="x.mp4" media="y-$Number$.m4s">
+          </SegmentTemplate>
+        </Representation>
+      </AdaptationSet>
+    </MPD>
+  XML
+
+  # A stand-in for ffmpeg that records its arguments (one per line) and writes
+  # a manifest to its last argument, like "ffmpeg ... manifest.mpd" does.
+  def stub_ffmpeg_success
+    @ffmpeg_args = File.join(@tmp_root, "ffmpeg-args")
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
+      printf '%s\\n' "$@" > '#{@ffmpeg_args}'
+      for last; do :; done
+      cat > "$last" <<'XML'
+      #{FFMPEG_MANIFEST}
+      XML
+    SH
+  end
+
+  test "writes the manifest into the track's directory and marks the track ready" do
+    stub_ffmpeg_success
+    track = create_track(path: write_music_file("it's $(touch pwned).mp3"))
+
+    assert DashConverterService.new(track).convert_to_dash
+
+    manifest = File.join(@dash_dir, "song-mp3", "manifest.mpd")
+    args = File.readlines(@ffmpeg_args, chomp: true)
+    assert_equal manifest, args.last
+    assert_equal "file:#{track.path}", args[args.index("-i") + 1]
+    assert_empty Dir.glob("**/pwned", base: @tmp_root)
+    assert_equal({ status: "ready", url: "/dash/song-mp3/manifest.mpd" }, track.dash_status)
+    assert_equal "/dash/song-mp3/manifest.mpd", Rails.cache.read("dash_status:#{track.id}")[:url]
+  end
+
+  test "rewrites the manifest for player compatibility" do
+    stub_ffmpeg_success
+    track = create_track
+
+    DashConverterService.new(track).convert_to_dash
+
+    manifest = File.read(File.join(@dash_dir, "song-mp3", "manifest.mpd"))
+    assert_includes manifest, 'minBufferTime="PT4S"'
+    assert_includes manifest, '<AdaptationSet mimeType="audio/mp4" contentType="audio"'
+    assert_includes manifest, '<Representation codecs="opus"'
+    assert_includes manifest, '<SegmentTemplate initialization="init.mp4" media="chunk-$Number$.m4s"'
+  end
+
+  test "reports a failed conversion without leaking ffmpeg output" do
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
+      echo "/srv/private/music/song.mp3: No such file or directory" >&2
+      exit 3
+    SH
+    track = create_track
+
+    assert_not DashConverterService.new(track).convert_to_dash
+
+    status = track.dash_status
+    assert_equal "error", status[:status]
+    assert_equal "Error creating DASH manifest (ffmpeg exited with status 3)", status[:error]
+  end
+
+  test "reports an error when ffmpeg is not installed" do
+    Rails.configuration.dash_config.ffmpeg_path = File.join(@tmp_root, "no-such-ffmpeg")
+    track = create_track
+
+    assert_not DashConverterService.new(track).convert_to_dash
+
+    status = track.dash_status
+    assert_equal "error", status[:status]
+    assert_no_match(/no-such-ffmpeg/, status[:error])
+  end
+end

@@ -1,3 +1,5 @@
+require "open3"
+
 class DashConverterService
   attr_reader :track, :output_dir, :manifest_path, :config
 
@@ -13,12 +15,10 @@ class DashConverterService
 
     FileUtils.mkdir_p(output_dir) unless Dir.exist?(output_dir)
 
-    require "open3"
-
     cmd = [
       config.ffmpeg_path,
       "-y",                                    # Overwrite existing files
-      "-i", track.path,                        # Input file
+      "-i", "file:#{track.path}",              # Input file (never an option or URL)
       "-map", "0:a",                           # Select only audio stream
       "-c:a", "libopus",
       "-b:a", "80k",                          # Reasonable bitrate
@@ -43,8 +43,10 @@ class DashConverterService
       stdout, stderr, status = Open3.capture3(*cmd)
 
       unless status.success?
+        # ffmpeg's output contains file system paths, so it goes to the log
+        # only; the status is readable by any API client.
         Rails.logger.error("Error creating DASH manifest: #{stderr}")
-        track.set_dash_status(status: "error", error: "Error creating DASH manifest: #{stderr}")
+        track.set_dash_status(status: "error", error: "Error creating DASH manifest (ffmpeg exited with status #{status.exitstatus})")
         return false
       end
 
@@ -57,7 +59,7 @@ class DashConverterService
     rescue => e
       Rails.logger.error("Error processing DASH: #{e.message}")
       Rails.logger.error(e.backtrace.join("\n"))
-      track.set_dash_status(status: "error", error: e.message)
+      track.set_dash_status(status: "error", error: "Error creating DASH manifest (#{e.class.name})")
       false
     end
   end

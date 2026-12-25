@@ -11,17 +11,13 @@ class TrackTest < ActiveSupport::TestCase
   # one per line, so tests can check how the file path was passed.
   def stub_ffprobe(output, exit_status: 0)
     @ffprobe_args = File.join(@tmp_root, "ffprobe-args")
-    script = File.join(@tmp_root, "ffprobe")
-    File.write(script, <<~SH)
-      #!/bin/sh
+    Rails.configuration.dash_config.ffprobe_path = write_script("ffprobe", <<~SH)
       printf '%s\\n' "$@" > '#{@ffprobe_args}'
       cat <<'JSON'
       #{output}
       JSON
       exit #{exit_status}
     SH
-    File.chmod(0o755, script)
-    Rails.configuration.dash_config.ffprobe_path = script
   end
 
   test "is valid with a title, path and slug" do
@@ -75,6 +71,23 @@ class TrackTest < ActiveSupport::TestCase
     assert track.dash_ready?
     assert_equal "/dash/song-mp3/manifest.mpd", track.dash_url
     assert_equal({ status: "ready", url: "/dash/song-mp3/manifest.mpd" }, track.dash_status)
+  end
+
+  test "a processing status is only current for a limited time" do
+    track = build_track.tap(&:save!)
+
+    track.set_dash_status(status: "processing")
+    assert track.dash_processing?
+    assert_not track.dash_processing_stale?
+
+    travel_to 31.minutes.from_now do
+      assert_not track.dash_processing?
+      assert track.dash_processing_stale?
+    end
+
+    track.set_dash_status(status: "error", error: "boom")
+    assert_not track.dash_processing?
+    assert_not track.dash_processing_stale?
   end
 
   test "scan_music_directory imports audio files and skips everything else" do

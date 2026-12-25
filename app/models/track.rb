@@ -9,6 +9,9 @@ class Track < ApplicationRecord
   validates :slug, presence: true, uniqueness: true,
                    format: { with: /\A[a-zA-Z0-9-]+\z/ }
 
+  # How long a conversion may stay in "processing" before it is considered lost
+  STALE_PROCESSING_AFTER = 30.minutes
+
   # Generates an ID from the file path
   def self.create_id_from_path(path)
     # Replace non-alphanumeric characters with -
@@ -45,9 +48,32 @@ class Track < ApplicationRecord
     status
   end
 
-  # Sets the conversion status for DASH
+  # Sets the conversion status for DASH. A "processing" status records when it
+  # started so that conversions which never finish can be detected.
   def set_dash_status(status_hash)
+    if status_hash[:status] == "processing" && !status_hash.key?(:started_at)
+      status_hash = status_hash.merge(started_at: Time.current.iso8601)
+    end
+
     Rails.cache.write("dash_status:#{id}", status_hash)
+  end
+
+  # True while a conversion is marked as running and has not been running for
+  # longer than STALE_PROCESSING_AFTER (a crashed or lost job never clears the
+  # status, and must not block new conversion requests forever).
+  def dash_processing?
+    status = dash_status
+    return false unless status[:status] == "processing"
+
+    started_at = Time.zone.iso8601(status[:started_at].to_s)
+    started_at > STALE_PROCESSING_AFTER.ago
+  rescue ArgumentError
+    false
+  end
+
+  # True when a conversion is marked as running but is too old to be alive.
+  def dash_processing_stale?
+    dash_status[:status] == "processing" && !dash_processing?
   end
 
   # Scans the music directory and loads all tracks
