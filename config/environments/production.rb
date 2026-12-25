@@ -43,8 +43,10 @@ Rails.application.configure do
   # Don't log any deprecations.
   config.active_support.report_deprecations = false
 
-  # Replace the default in-process memory cache store with a durable alternative.
-  config.cache_store = :memory_store
+  # The DASH conversion status is kept in the cache and is written by the job
+  # worker and read by the web process, so the store must be shared between
+  # processes. Solid Cache keeps it in the "cache" database (config/cache.yml).
+  config.cache_store = :solid_cache_store
 
   # Replace the default in-process and non-durable queuing backend for Active Job.
   config.active_job.queue_adapter = :sidekiq
