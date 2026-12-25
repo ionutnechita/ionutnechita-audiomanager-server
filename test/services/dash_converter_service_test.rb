@@ -35,7 +35,8 @@ class DashConverterServiceTest < ActiveSupport::TestCase
 
     manifest = File.join(@dash_dir, "song-mp3", "manifest.mpd")
     args = File.readlines(@ffmpeg_args, chomp: true)
-    assert_equal manifest, args.last
+    assert File.exist?(manifest)
+    assert_equal "manifest.mpd", File.basename(args.last)
     assert_equal "file:#{track.path}", args[args.index("-i") + 1]
     assert_empty Dir.glob("**/pwned", base: @tmp_root)
     assert_equal({ status: "ready", url: "/dash/song-mp3/manifest.mpd" }, track.dash_status)
@@ -53,6 +54,48 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_includes manifest, '<AdaptationSet mimeType="audio/mp4" contentType="audio"'
     assert_includes manifest, '<Representation codecs="opus"'
     assert_includes manifest, '<SegmentTemplate initialization="init.mp4" media="chunk-$Number$.m4s"'
+  end
+
+  test "does not make the track ready before ffmpeg has finished" do
+    marker = File.join(@tmp_root, "ready-during-conversion")
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
+      for last; do :; done
+      echo '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>' > "$last"
+      # ffmpeg writes its first manifest while it is still converting
+      if [ -e '#{File.join(@dash_dir, "song-mp3", "manifest.mpd")}' ]; then touch '#{marker}'; fi
+    SH
+    track = create_track
+
+    assert DashConverterService.new(track).convert_to_dash
+
+    assert_not File.exist?(marker), "the manifest was visible while ffmpeg was running"
+    assert track.dash_ready?
+    assert_equal [ "song-mp3" ], Dir.children(@dash_dir)
+  end
+
+  test "leaves nothing behind when ffmpeg fails after writing a manifest" do
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
+      for last; do :; done
+      echo '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>' > "$last"
+      exit 1
+    SH
+    track = create_track
+
+    assert_not DashConverterService.new(track).convert_to_dash
+
+    assert_not track.dash_ready?
+    assert_equal "error", track.dash_status[:status]
+    assert_empty Dir.children(@dash_dir)
+  end
+
+  test "replaces the output of an earlier conversion" do
+    stub_ffmpeg_success
+    track = create_track
+    write_dash_file("song-mp3/old-segment.m4s", "old")
+
+    assert DashConverterService.new(track).convert_to_dash
+
+    assert_equal [ "manifest.mpd" ], Dir.children(File.join(@dash_dir, "song-mp3"))
   end
 
   test "reports a failed conversion without leaking ffmpeg output" do

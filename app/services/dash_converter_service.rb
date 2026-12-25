@@ -13,7 +13,12 @@ class DashConverterService
   def convert_to_dash
     track.set_dash_status(status: "processing")
 
-    FileUtils.mkdir_p(output_dir) unless Dir.exist?(output_dir)
+    # ffmpeg writes a first manifest long before it has finished, and a track
+    # counts as ready as soon as its manifest exists. The conversion therefore
+    # runs in a scratch directory that is moved into place only when it is
+    # complete, so an unfinished or failed conversion is never served.
+    work_dir = "#{output_dir}.tmp-#{SecureRandom.hex(4)}"
+    work_manifest = File.join(work_dir, "manifest.mpd")
 
     cmd = [
       config.ffmpeg_path,
@@ -33,13 +38,15 @@ class DashConverterService
       "-use_template", "1",                    # Use templates
       "-use_timeline", "0",                    # Don't use timeline (simplifies format)
       "-window_size", "0",                     # Set window size to 0 (all segments)
-      manifest_path                            # Path for manifest
+      work_manifest                            # Path for manifest
     ]
 
     Rails.logger.info("Generating DASH manifest for track #{track.title}")
     Rails.logger.info("Using command: #{cmd.join(' ')}")
 
     begin
+      FileUtils.mkdir_p(work_dir)
+
       stdout, stderr, status = Open3.capture3(*cmd)
 
       unless status.success?
@@ -50,7 +57,10 @@ class DashConverterService
         return false
       end
 
-      fix_manifest_for_compatibility
+      fix_manifest_for_compatibility(work_manifest)
+
+      FileUtils.rm_rf(output_dir)
+      File.rename(work_dir, output_dir)
 
       track.set_dash_status(status: "ready", url: "/dash/#{track.slug}/manifest.mpd")
       Rails.logger.info("Track #{track.title} has been successfully converted to VLC-compatible DASH format")
@@ -61,10 +71,12 @@ class DashConverterService
       Rails.logger.error(e.backtrace.join("\n"))
       track.set_dash_status(status: "error", error: "Error creating DASH manifest (#{e.class.name})")
       false
+    ensure
+      FileUtils.rm_rf(work_dir)
     end
   end
 
-  def fix_manifest_for_compatibility
+  def fix_manifest_for_compatibility(manifest_path = self.manifest_path)
     return unless File.exist?(manifest_path)
 
     begin
