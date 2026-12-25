@@ -10,7 +10,8 @@ class ApplicationController < ActionController::API
     expected = ENV["API_TOKEN"].presence
     return unless expected
 
-    provided = request.authorization.to_s[/\ABearer (.+)\z/, 1].to_s
+    # The scheme name is case-insensitive (RFC 9110); the token is not.
+    provided = request.authorization.to_s[/\Abearer (.+)\z/i, 1].to_s
     return if ActiveSupport::SecurityUtils.secure_compare(provided, expected)
 
     response.headers["WWW-Authenticate"] = 'Bearer realm="audiomanager"'

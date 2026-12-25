@@ -45,6 +45,18 @@ class ApiTokenTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "the Bearer scheme is matched case-insensitively, the token is not" do
+    Api::TracksController::SCAN_RUNNING.make_true
+
+    [ "bearer s3cret-token", "BEARER s3cret-token" ].each do |authorization|
+      post "/api/tracks/rescan", headers: { "Authorization" => authorization }
+      assert_response :success, "expected #{authorization.inspect} to be accepted"
+    end
+
+    post "/api/tracks/rescan", headers: { "Authorization" => "bearer S3CRET-TOKEN" }
+    assert_response :unauthorized
+  end
+
   test "read-only endpoints stay public" do
     track = create_track
     write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
