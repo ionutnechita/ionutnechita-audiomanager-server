@@ -1,27 +1,34 @@
 source "https://rubygems.org"
-gem "annotate"
+
 gem "bcrypt"
-gem "bootsnap"
-gem "brakeman"
+gem "bootsnap", require: false
 gem "concurrent-ruby"
-gem "factory_bot_rails"
-gem "foreman"
 gem "image_processing"
 gem "jbuilder"
-gem "kamal"
+gem "kamal", require: false
 gem "pg"
 gem "puma"
 gem "rack-cors"
 gem "rails"
 gem "redis"
 gem "redis-client"
-gem "rspec-rails"
-gem "rubocop-rails-omakase"
 gem "shellwords"
 gem "sidekiq"
 gem "solid_cable"
 gem "solid_cache"
 gem "solid_queue"
 gem "sqlite3"
-gem "thruster"
+gem "thruster", require: false
 gem "tzinfo-data"
+
+group :development, :test do
+  # Static analysis for security vulnerabilities (bin/brakeman)
+  gem "brakeman", require: false
+  # Ruby style checks (bin/rubocop)
+  gem "rubocop-rails-omakase", require: false
+end
+
+group :development do
+  gem "annotate"
+  gem "foreman"
+end
