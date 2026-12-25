@@ -58,6 +58,11 @@ class Track < ApplicationRecord
     Rails.cache.write("dash_status:#{id}", status_hash)
   end
 
+  # Forgets the conversion status (a ready track still reports "ready")
+  def clear_dash_status
+    Rails.cache.delete("dash_status:#{id}")
+  end
+
   # True while a conversion is marked as running and has not been running for
   # longer than STALE_PROCESSING_AFTER (a crashed or lost job never clears the
   # status, and must not block new conversion requests forever).

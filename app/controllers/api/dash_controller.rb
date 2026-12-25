@@ -31,7 +31,15 @@ module Api
       track.set_dash_status(status: "processing")
 
       # Add conversion job to queue
-      DashConversionJob.perform_later(track.id)
+      begin
+        DashConversionJob.perform_later(track.id)
+      rescue => e
+        # The queue backend (Redis) is unreachable: do not leave the track
+        # marked as processing when no job exists to finish it.
+        Rails.logger.error("Could not queue DASH conversion for track #{track.id}: #{e.class}: #{e.message}")
+        track.clear_dash_status
+        return render json: { error: "Conversion queue is unavailable" }, status: :service_unavailable
+      end
 
       render json: {
         status: "processing",

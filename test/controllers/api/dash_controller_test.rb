@@ -52,6 +52,19 @@ module Api
       assert_equal({ "status" => "ready", "url" => "/dash/song-mp3/manifest.mpd" }, response.parsed_body)
     end
 
+    test "prepare-dash responds with 503 and resets the status when the job cannot be queued" do
+      track = create_track
+      DashConversionJob.define_singleton_method(:perform_later) { |*| raise IOError, "queue is down" }
+
+      post "/api/prepare-dash", params: { track: { track_id: track.id } }, as: :json
+
+      assert_response :service_unavailable
+      assert_equal({ "error" => "Conversion queue is unavailable" }, response.parsed_body)
+      assert_equal({ status: "not_started" }, track.dash_status)
+    ensure
+      DashConversionJob.singleton_class.remove_method(:perform_later)
+    end
+
     test "prepare-dash responds with 400 without a track id" do
       [ {}, { track: {} }, { track: "x" }, { track_id: 1 } ].each do |params|
         post "/api/prepare-dash", params: params, as: :json
