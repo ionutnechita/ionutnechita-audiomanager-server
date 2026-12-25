@@ -1,16 +1,23 @@
 # Be sure to restart your server when you modify this file.
 
-# Avoid CORS issues when API is called from the frontend app.
-# Handle Cross-Origin Resource Sharing (CORS) in order to accept cross-origin Ajax requests.
+# Handle Cross-Origin Resource Sharing (CORS) so that a frontend served from
+# another origin can call the API and fetch DASH files.
+#
+# All origins are allowed by default. Set CORS_ORIGINS to a comma-separated
+# list (for example "https://player.example.com,http://localhost:5173") to
+# restrict browser access to those origins.
 
 # Read more: https://github.com/cyu/rack-cors
 
+cors_origins = ENV.fetch("CORS_ORIGINS", "*").split(",").map(&:strip).reject(&:empty?)
+cors_origins = [ "*" ] if cors_origins.empty?
+
 Rails.application.config.middleware.insert_before 0, Rack::Cors do
   allow do
-    origins "*"
+    origins(*cors_origins)
 
     resource "*",
       headers: :any,
-      methods: [ :get, :post, :put, :patch, :delete, :options, :head ]
+      methods: [ :get, :post, :options, :head ]
   end
 end
