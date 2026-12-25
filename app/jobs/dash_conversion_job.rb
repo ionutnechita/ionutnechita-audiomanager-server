@@ -19,6 +19,13 @@ class DashConversionJob < ApplicationJob
       return
     end
 
+    # A conversion that was queued twice must not redo (and briefly replace)
+    # the output of the first one.
+    if track.dash_ready?
+      Rails.logger.info("DashConversionJob: Track '#{track.title}' is already converted")
+      return
+    end
+
     Rails.logger.info("DashConversionJob: Processing track '#{track.title}'")
 
     # Initialize the conversion service and execute the conversion

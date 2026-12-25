@@ -3,6 +3,10 @@ require "test_helper"
 class TrackTest < ActiveSupport::TestCase
   include DashDirectories
 
+  class SlowReadStore < ActiveSupport::Cache::MemoryStore
+    def read(...) = super.tap { sleep 0.05 }
+  end
+
   def build_track(**attributes)
     Track.new({ title: "Song", path: "/music/song.mp3", slug: "song-mp3" }.merge(attributes))
   end
@@ -88,6 +92,35 @@ class TrackTest < ActiveSupport::TestCase
     track.set_dash_status(status: "error", error: "boom")
     assert_not track.dash_processing?
     assert_not track.dash_processing_stale?
+  end
+
+  test "claim_dash_conversion succeeds unless a conversion is running" do
+    track = build_track.tap(&:save!)
+
+    assert track.claim_dash_conversion
+    assert track.dash_processing?
+    assert_not track.claim_dash_conversion
+
+    track.set_dash_status(status: "error", error: "boom")
+    assert track.claim_dash_conversion
+
+    travel_to 31.minutes.from_now do
+      assert track.claim_dash_conversion, "a stale conversion must not block a new one"
+      assert track.dash_processing?
+    end
+  end
+
+  test "only one of several simultaneous claims for a conversion succeeds" do
+    # Slow reads keep every thread between checking the status and setting it
+    # at the same time.
+    Rails.cache = SlowReadStore.new
+    track = build_track.tap(&:save!)
+
+    claims = Array.new(5) { Thread.new { track.claim_dash_conversion } }.map(&:value)
+
+    assert_equal 1, claims.count(true)
+    assert track.dash_processing?
+    assert_not track.claim_dash_conversion
   end
 
   test "scan_music_directory imports audio files and skips everything else" do

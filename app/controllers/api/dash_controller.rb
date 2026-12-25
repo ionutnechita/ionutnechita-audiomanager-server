@@ -19,16 +19,14 @@ module Api
       # Nothing to do if the manifest already exists
       return render json: track.dash_status if track.dash_ready?
 
-      # Check if the track is already being processed
-      if track.dash_processing?
+      # Mark the track as processing, unless it is already being processed.
+      # Of several simultaneous requests only one gets past this point.
+      unless track.claim_dash_conversion
         return render json: {
           status: "processing",
           message: "Track is already being processed"
         }
       end
-
-      # Set status as "processing"
-      track.set_dash_status(status: "processing")
 
       # Add conversion job to queue
       begin

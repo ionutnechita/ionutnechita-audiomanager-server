@@ -15,6 +15,18 @@ class DashConversionJobTest < ActiveJob::TestCase
     assert track.dash_ready?
   end
 
+  test "does nothing for a track that is already converted" do
+    track = create_track
+    write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+    ran = File.join(@tmp_root, "ffmpeg-ran")
+    Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", "touch '#{ran}'")
+
+    DashConversionJob.perform_now(track.id)
+
+    assert_not File.exist?(ran), "ffmpeg ran for a track that was already converted"
+    assert_equal "<MPD/>", File.read(File.join(@dash_dir, "song-mp3", "manifest.mpd"))
+  end
+
   test "does nothing for a track that no longer exists" do
     assert_nothing_raised { DashConversionJob.perform_now(0) }
   end

@@ -74,6 +74,29 @@ class Track < ApplicationRecord
     false
   end
 
+  # Marks the track as being converted, unless a conversion is already
+  # running. Returns true if the caller made the claim and so is the one that
+  # must queue the conversion.
+  #
+  # Checking the status and then setting it is not atomic, so the two steps
+  # are guarded by a lock entry that only one caller can create (unless_exist
+  # is atomic in Solid Cache and in the memory store). A caller that does not
+  # get the lock loses to the one that is claiming the track at that moment.
+  # The lock expires on its own in case its holder dies before releasing it.
+  def claim_dash_conversion
+    lock_key = "dash_claim:#{id}"
+    return false unless Rails.cache.write(lock_key, true, unless_exist: true, expires_in: 1.minute)
+
+    begin
+      return false if dash_processing?
+
+      set_dash_status(status: "processing")
+      true
+    ensure
+      Rails.cache.delete(lock_key)
+    end
+  end
+
   # True when a conversion is marked as running but is too old to be alive.
   def dash_processing_stale?
     dash_status[:status] == "processing" && !dash_processing?
