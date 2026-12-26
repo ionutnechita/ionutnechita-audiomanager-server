@@ -10,7 +10,11 @@ module BoundedCommand
   # is killed, so that helpers started by the command go with it, and TimedOut
   # is raised.
   def self.capture(*cmd, timeout:)
-    Open3.popen3(*cmd, pgroup: true) do |stdin, stdout, stderr, wait_thr|
+    # A lone string would be handed to a shell if it contained a space or a
+    # shell character; the [path, argv0] form always executes the file itself.
+    program, *arguments = cmd.map(&:to_s)
+
+    Open3.popen3([ program, program ], *arguments, pgroup: true) do |stdin, stdout, stderr, wait_thr|
       stdin.close
       readers = [ stdout, stderr ].map { |io| Thread.new { io.read } }
       finished = false

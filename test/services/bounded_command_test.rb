@@ -23,6 +23,18 @@ class BoundedCommandTest < ActiveSupport::TestCase
     assert status.success?
   end
 
+  test "never hands the command to a shell, even without arguments" do
+    marker = File.join(@tmp_root, "pwned")
+    FileUtils.mkdir_p(File.join(@tmp_root, "my tools; touch #{marker};"))
+    script = write_script("my tools; touch #{marker};/cmd", "echo ran")
+
+    stdout, _stderr, status = BoundedCommand.capture(script, timeout: 10)
+
+    assert_equal "ran\n", stdout
+    assert status.success?
+    assert_not File.exist?(marker)
+  end
+
   test "raises for a command that does not exist" do
     assert_raises(Errno::ENOENT) { BoundedCommand.capture(File.join(@tmp_root, "missing"), timeout: 10) }
   end
