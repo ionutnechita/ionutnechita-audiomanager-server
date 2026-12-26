@@ -26,7 +26,10 @@ serves the resulting manifests and segments. A single-page player
    audio file at all, and when a directory on the way to the file is now
    completely empty — which is what a music directory, or a directory inside
    it, on an unmounted disk looks like. To have the tracks of an emptied
-   directory removed, delete the directory itself.
+   directory removed, delete the directory itself. Only the track's own path
+   is looked at: a track also stays while anything at all has its file's name
+   (a directory that replaced the file, for one), and a track imported from a
+   former music directory stays for as long as its file exists there.
 2. `POST /api/prepare-dash` queues a `DashConversionJob` for a track. The job
    runs `ffmpeg` and writes `manifest.mpd` and `stream.m4s` to
    `<DASH directory>/<slug>/`.
