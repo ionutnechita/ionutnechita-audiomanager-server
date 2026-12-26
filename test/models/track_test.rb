@@ -89,6 +89,31 @@ class TrackTest < ActiveSupport::TestCase
     assert track.claim_dash_conversion
   end
 
+  test "a conversion is not taken for lost while ffmpeg may still be running" do
+    track = build_track.tap(&:save!)
+    track.set_dash_status(status: "processing")
+
+    # The default ffmpeg time limit is one hour.
+    travel_to 59.minutes.from_now do
+      assert track.dash_processing?
+      assert_not track.dash_processing_stale?
+      assert_not track.claim_dash_conversion
+    end
+  end
+
+  test "the time after which a conversion is lost follows the ffmpeg time limit" do
+    track = build_track.tap(&:save!)
+    Rails.configuration.dash_config.ffmpeg_timeout = 3.hours.to_i
+    track.set_dash_status(status: "processing")
+
+    travel_to 3.hours.from_now do
+      assert track.dash_processing?
+    end
+    travel_to (3.hours + 11.minutes).from_now do
+      assert track.dash_processing_stale?
+    end
+  end
+
   test "a processing status is only current for a limited time" do
     track = build_track.tap(&:save!)
 
@@ -96,7 +121,7 @@ class TrackTest < ActiveSupport::TestCase
     assert track.dash_processing?
     assert_not track.dash_processing_stale?
 
-    travel_to 31.minutes.from_now do
+    travel_to 71.minutes.from_now do
       assert_not track.dash_processing?
       assert track.dash_processing_stale?
     end
@@ -116,7 +141,7 @@ class TrackTest < ActiveSupport::TestCase
     track.set_dash_status(status: "error", error: "boom")
     assert track.claim_dash_conversion
 
-    travel_to 31.minutes.from_now do
+    travel_to 71.minutes.from_now do
       assert track.claim_dash_conversion, "a stale conversion must not block a new one"
       assert track.dash_processing?
     end

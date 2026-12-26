@@ -22,8 +22,11 @@ serves the resulting manifests and segments. A single-page player
 
 The conversion status (`not_started`, `processing`, `error`, `ready`) is kept
 in the Rails cache; a track is `ready` whenever its manifest exists on disk. A
-conversion that has been `processing` for more than 30 minutes is considered
-lost and can be requested again.
+conversion that has been `processing` for 10 minutes longer than the ffmpeg
+time limit (`FFMPEG_TIMEOUT`, so 70 minutes by default) is considered lost and
+can be requested again. The time counts from the request and again from the
+moment the job starts, so a job that waits that long in the queue is treated
+as lost too.
 
 ## API
 

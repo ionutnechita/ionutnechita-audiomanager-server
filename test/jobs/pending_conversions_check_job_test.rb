@@ -8,7 +8,7 @@ class PendingConversionsCheckJobTest < ActiveJob::TestCase
     running = create_track(path: File.join(@music_dir, "b.mp3"), slug: "b-mp3")
     failed = create_track(path: File.join(@music_dir, "c.mp3"), slug: "c-mp3")
     create_track(path: File.join(@music_dir, "d.mp3"), slug: "d-mp3")
-    stuck.set_dash_status(status: "processing", started_at: 31.minutes.ago.iso8601)
+    stuck.set_dash_status(status: "processing", started_at: 71.minutes.ago.iso8601)
     running.set_dash_status(status: "processing")
     failed.set_dash_status(status: "error", error: "boom")
 

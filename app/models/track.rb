@@ -7,8 +7,21 @@ class Track < ApplicationRecord
   validates :slug, presence: true, uniqueness: true,
                    format: { with: /\A[a-zA-Z0-9-]+\z/ }
 
-  # How long a conversion may stay in "processing" before it is considered lost
-  STALE_PROCESSING_AFTER = 30.minutes
+  # Added to the ffmpeg time limit before a "processing" conversion is
+  # considered lost (time for the job to start, publish the result and report).
+  STALE_PROCESSING_MARGIN = 10.minutes
+
+  # How long a conversion may stay in "processing" before it is considered
+  # lost. ffmpeg is killed at its time limit, so a conversion that is still
+  # running can never be older than that limit plus a margin.
+  #
+  # The clock starts when the conversion is requested and starts again when
+  # the job begins to run (see DashConverterService#convert_to_dash). A job
+  # that waits in the queue for longer than this is therefore taken for lost
+  # as well, and may be queued a second time.
+  def self.stale_processing_after
+    Rails.configuration.dash_config.ffmpeg_timeout.seconds + STALE_PROCESSING_MARGIN
+  end
 
   # Generates an ID from the file path
   def self.create_id_from_path(path)
@@ -64,14 +77,14 @@ class Track < ApplicationRecord
   end
 
   # True while a conversion is marked as running and has not been running for
-  # longer than STALE_PROCESSING_AFTER (a crashed or lost job never clears the
+  # longer than stale_processing_after (a crashed or lost job never clears the
   # status, and must not block new conversion requests forever).
   def dash_processing?
     status = dash_status
     return false unless status[:status] == "processing"
 
     started_at = Time.zone.iso8601(status[:started_at].to_s)
-    started_at > STALE_PROCESSING_AFTER.ago
+    started_at > self.class.stale_processing_after.ago
   rescue ArgumentError
     false
   end
