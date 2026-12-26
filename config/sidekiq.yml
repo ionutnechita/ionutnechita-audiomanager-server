@@ -9,7 +9,8 @@
 # Read by the sidekiq-scheduler gem, which is not in the Gemfile: until it (or
 # another scheduler) is added, PendingConversionsCheckJob is not run
 # periodically. Stuck conversions can still be requested again through
-# POST /api/prepare-dash once they are 30 minutes old.
+# POST /api/prepare-dash once they have been processing for 10 minutes longer
+# than the ffmpeg time limit (FFMPEG_TIMEOUT), which is 70 minutes by default.
 :scheduler:
  :schedule:
    check_pending_conversions:
