@@ -28,4 +28,27 @@ class PendingConversionsCheckJobTest < ActiveJob::TestCase
       PendingConversionsCheckJob.perform_now
     end
   end
+
+  test "leaves a stuck conversion to a request that is claiming it at that moment" do
+    track = create_track
+    track.set_dash_status(status: "processing", started_at: 2.hours.ago.iso8601)
+    # A prepare-dash request holds the claim lock while it marks the track.
+    Rails.cache.write("dash_claim:#{track.id}", true)
+
+    assert_no_enqueued_jobs only: DashConversionJob do
+      PendingConversionsCheckJob.perform_now
+    end
+  end
+
+  test "does not leave a track marked as processing when the conversion cannot be queued" do
+    track = create_track
+    track.set_dash_status(status: "processing", started_at: 2.hours.ago.iso8601)
+    DashConversionJob.define_singleton_method(:perform_later) { |*| raise IOError, "queue is down" }
+
+    assert_raises(IOError) { PendingConversionsCheckJob.perform_now }
+
+    assert_equal({ status: "not_started" }, track.dash_status)
+  ensure
+    DashConversionJob.singleton_class.remove_method(:perform_later)
+  end
 end

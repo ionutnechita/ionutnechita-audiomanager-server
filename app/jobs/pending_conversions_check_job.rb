@@ -9,11 +9,20 @@ class PendingConversionsCheckJob < ApplicationJob
     Track.find_each do |track|
       next unless track.dash_processing_stale?
 
+      # The same claim as a prepare-dash request, so that a request arriving
+      # at this moment and this job do not both queue the conversion.
+      next unless track.claim_dash_conversion
+
       Rails.logger.info "Found stuck conversion for track: #{track.id} - #{track.title}"
       stuck += 1
 
-      track.set_dash_status(status: "processing")
-      DashConversionJob.perform_later(track.id)
+      begin
+        DashConversionJob.perform_later(track.id)
+      rescue
+        # Not queued after all: do not leave the track marked as processing.
+        track.clear_dash_status
+        raise
+      end
     end
 
     Rails.logger.info "Re-queued #{stuck} stuck conversions"
