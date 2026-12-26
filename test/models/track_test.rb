@@ -431,6 +431,56 @@ class TrackTest < ActiveSupport::TestCase
     assert_not Dir.exist?(File.join(@dash_dir, "b-mp3"))
   end
 
+  test "scan_music_directory keeps a track whose file is a link when the way to its target is cut" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one/a.mp3")
+    target = write_file(@tmp_root, "other-disk/album/b.mp3", "not really audio")
+    # Two links in a row lead to the file
+    File.symlink(target, File.join(@tmp_root, "shortcut.mp3"))
+    File.symlink(File.join(@tmp_root, "shortcut.mp3"), File.join(@music_dir, "one", "b.mp3"))
+    Track.scan_music_directory
+    write_dash_file("a-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("b-mp3/manifest.mpd", "<MPD/>")
+    other_disk = File.join(@tmp_root, "other-disk")
+
+    # The disk is not mounted: its mount point is an empty directory.
+    FileUtils.mv(other_disk, File.join(@tmp_root, "elsewhere"))
+    Dir.mkdir(other_disk)
+    Track.scan_music_directory
+    assert_both_albums_kept
+
+    # Something that is not a directory is in the way.
+    Dir.rmdir(other_disk)
+    File.write(other_disk, "")
+    Track.scan_music_directory
+    assert_both_albums_kept
+
+    # The second link is gone as well.
+    File.delete(File.join(@tmp_root, "shortcut.mp3"))
+    Track.scan_music_directory
+    assert_both_albums_kept
+  end
+
+  test "scan_music_directory keeps a track whose file is a link into a directory it is not allowed to enter" do
+    skip "root is allowed to enter every directory" if Process.uid.zero?
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one/a.mp3")
+    target = write_file(@tmp_root, "other-disk/b.mp3", "not really audio")
+    File.symlink(target, File.join(@music_dir, "one", "b.mp3"))
+    Track.scan_music_directory
+    write_dash_file("a-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("b-mp3/manifest.mpd", "<MPD/>")
+
+    File.chmod(0o000, File.join(@tmp_root, "other-disk"))
+    begin
+      Track.scan_music_directory
+    ensure
+      File.chmod(0o755, File.join(@tmp_root, "other-disk"))
+    end
+
+    assert_both_albums_kept
+  end
+
   test "scan_music_directory removes the tracks of a directory that was replaced by a file" do
     scan_two_albums
 
