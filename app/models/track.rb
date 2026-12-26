@@ -124,6 +124,29 @@ class Track < ApplicationRecord
     end
   end
 
+  # Runs the block unless a conversion of this track is running right now, in
+  # this or any other worker. Returns false when the block was not run.
+  #
+  # The status alone cannot keep two jobs for one track apart: a job that
+  # waited in the queue for longer than stale_processing_after has been
+  # queued a second time. The job that runs therefore holds a lock entry that
+  # only one can create. It expires on its own, in case the worker is killed,
+  # after the longest a conversion can take.
+  def with_dash_conversion_lock
+    lock_key = "dash_running:#{id}"
+    token = SecureRandom.hex(8)
+    return false unless Rails.cache.write(lock_key, token, unless_exist: true,
+                                          expires_in: self.class.stale_processing_after)
+
+    begin
+      yield
+      true
+    ensure
+      # Not a lock that expired meanwhile and now belongs to another job
+      Rails.cache.delete(lock_key) if Rails.cache.read(lock_key) == token
+    end
+  end
+
   # True when a conversion is marked as running but is too old to be alive.
   def dash_processing_stale?
     dash_status[:status] == "processing" && !dash_processing?

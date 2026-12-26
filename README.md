@@ -37,7 +37,12 @@ conversion that has been `processing` for 10 minutes longer than the ffmpeg
 time limit (`FFMPEG_TIMEOUT`, so 70 minutes by default) is considered lost and
 can be requested again. The time counts from the request and again from the
 moment the job starts, so a job that waits that long in the queue is treated
-as lost too.
+as lost too. Should both jobs run in the end, only one converts the track: the
+job at work holds a lock on it, and the other one finds the lock or the
+finished files and does nothing.
+
+A failed conversion is tried three times, a few seconds apart. The track stays
+`processing` between the attempts and becomes `error` when the last one fails.
 
 ## API
 
