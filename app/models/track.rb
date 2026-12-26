@@ -13,7 +13,10 @@ class Track < ApplicationRecord
                    format: { with: /\A[a-zA-Z0-9-]+\z/ }
 
   # A track that is removed takes its converted files and its status with it.
-  after_destroy :remove_dash_output
+  # This happens once the removal is committed: until then a conversion that
+  # is about to finish still finds the track, and would publish files after
+  # they had been deleted here.
+  after_destroy_commit :remove_dash_output
 
   # Added to the ffmpeg time limit before a "processing" conversion is
   # considered lost (time for the job to start, publish the result and report).

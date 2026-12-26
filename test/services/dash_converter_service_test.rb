@@ -121,6 +121,23 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_nil Rails.cache.read("dash_status:#{track.id}")
   end
 
+  test "leaves nothing behind for a track that is removed at the moment its result is published" do
+    stub_ffmpeg_success
+    track = create_track
+    # The track goes away after the converter has checked that it exists.
+    converter = Class.new(DashConverterService) do
+      def publish(work_dir)
+        Track.where(id: track.id).delete_all
+        super
+      end
+    end
+
+    assert converter.new(track).convert_to_dash
+
+    assert_empty Dir.children(@dash_dir)
+    assert_nil Rails.cache.read("dash_status:#{track.id}")
+  end
+
   test "reports a failed conversion without leaking ffmpeg output" do
     Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
       echo "/srv/private/music/song.mp3: No such file or directory" >&2

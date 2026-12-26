@@ -95,8 +95,18 @@ class DashConverterService
         return true
       end
 
-      FileUtils.rm_rf(output_dir)
-      File.rename(work_dir, output_dir)
+      publish(work_dir)
+
+      # Checking for the track and publishing are two steps, and a rescan can
+      # remove the track between them. Its files are deleted once the removal
+      # is committed (Track#remove_dash_output); what is published after that
+      # is taken back here.
+      unless Track.exists?(track.id)
+        Rails.logger.info("Track #{track.title} was removed while its conversion was published; discarding the result")
+        FileUtils.rm_rf(output_dir)
+        track.clear_dash_status
+        return true
+      end
 
       track.set_dash_status(status: "ready", url: "/dash/#{track.slug}/manifest.mpd")
       Rails.logger.info("Track #{track.title} has been successfully converted to VLC-compatible DASH format")
@@ -114,6 +124,12 @@ class DashConverterService
     ensure
       FileUtils.rm_rf(work_dir)
     end
+  end
+
+  # Puts a finished conversion in the place it is served from.
+  def publish(work_dir)
+    FileUtils.rm_rf(output_dir)
+    File.rename(work_dir, output_dir)
   end
 
   def fix_manifest_for_compatibility(manifest_path = self.manifest_path)
