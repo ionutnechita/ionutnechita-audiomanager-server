@@ -18,8 +18,13 @@ serves the resulting manifests and segments. A single-page player
    that are already known get their title, artist and album updated from the
    file's current tags (the slug and the converted files stay as they are). A track
    whose file is no longer on disk is removed, together with its converted
-   files. As a precaution nothing is removed when the scan finds no audio file
-   at all, which is what a music directory on an unmounted disk looks like.
+   files. A track is only removed when its file is known to be deleted: it is
+   kept when the file cannot be checked (a directory that may not be entered,
+   an I/O error, a link whose target is not there), when the scan finds no
+   audio file at all, and when a directory on the way to the file is now
+   completely empty — which is what a music directory, or a directory inside
+   it, on an unmounted disk looks like. To have the tracks of an emptied
+   directory removed, delete the directory itself.
 2. `POST /api/prepare-dash` queues a `DashConversionJob` for a track. The job
    runs `ffmpeg` and writes `manifest.mpd` and `stream.m4s` to
    `<DASH directory>/<slug>/`.

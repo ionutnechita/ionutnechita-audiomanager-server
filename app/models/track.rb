@@ -178,7 +178,7 @@ class Track < ApplicationRecord
     removed = 0
 
     find_each do |track|
-      next if File.exist?(track.path)
+      next unless file_gone?(track.path)
 
       Rails.logger.info("Removing track #{track.id} (#{track.title}): its file is gone")
       track.destroy
@@ -189,6 +189,53 @@ class Track < ApplicationRecord
 
     removed
   end
+
+  # True only when the file system says for certain that the file was deleted.
+  # Removing a track also deletes its converted files, so every case in which
+  # the file may merely be out of reach keeps the track:
+  #
+  # - any error other than "no such file" (permission denied on a directory,
+  #   an I/O error, a stale network mount, a symbolic link loop);
+  # - a symbolic link on the way to the file whose target is not there;
+  # - a directory on the way to the file that is now completely empty, which
+  #   is what the mount point of a disk that is not mounted looks like.
+  def self.file_gone?(path)
+    begin
+      File.stat(path)
+      return false
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      # Not there: find out below whether that can be trusted.
+    end
+
+    # stat follows a link, and fails when it leads nowhere. Listing fails for
+    # a directory that cannot be read.
+    ancestor = closest_existing_ancestor(path)
+    return true unless File.stat(ancestor).directory? && Dir.children(ancestor).empty?
+
+    Rails.logger.warn("Keeping the track for #{path}: #{ancestor} is empty, as if a disk were not mounted")
+    false
+  rescue SystemCallError => e
+    Rails.logger.warn("Keeping the track for #{path}: cannot tell whether its file was deleted (#{e.message})")
+    false
+  end
+  private_class_method :file_gone?
+
+  # The closest directory (or link, or file) on the way to +path+ that exists.
+  def self.closest_existing_ancestor(path)
+    loop do
+      parent = File.dirname(path)
+      return parent if parent == path
+
+      path = parent
+      begin
+        File.lstat(path)
+        return path
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        # Keep going up
+      end
+    end
+  end
+  private_class_method :closest_existing_ancestor
 
   # Creates the track for an audio file, or brings the metadata of the track
   # it already has up to date with the file's tags.

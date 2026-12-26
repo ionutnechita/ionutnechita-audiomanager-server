@@ -231,6 +231,106 @@ class TrackTest < ActiveSupport::TestCase
     assert Track.sole.dash_ready?
   end
 
+  # Scans a library of two albums and gives every track converted files.
+  def scan_two_albums
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one/a.mp3")
+    write_music_file("two/b.mp3")
+    Track.scan_music_directory
+    write_dash_file("a-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("b-mp3/manifest.mpd", "<MPD/>")
+  end
+
+  def assert_both_albums_kept
+    assert_equal %w[a b], Track.order(:title).pluck(:title)
+    assert Track.all.all?(&:dash_ready?), "the converted files of a kept track were deleted"
+  end
+
+  test "scan_music_directory keeps the tracks of a directory it is not allowed to enter" do
+    skip "root is allowed to enter every directory" if Process.uid.zero?
+    scan_two_albums
+
+    File.chmod(0o000, File.join(@music_dir, "two"))
+    begin
+      assert_equal 1, Track.scan_music_directory
+    ensure
+      File.chmod(0o755, File.join(@music_dir, "two"))
+    end
+
+    assert_both_albums_kept
+  end
+
+  test "scan_music_directory keeps the tracks of a directory that cannot be resolved" do
+    scan_two_albums
+
+    # A link to itself: every path through it fails, but not with "no such file".
+    FileUtils.mv(File.join(@music_dir, "two"), File.join(@tmp_root, "two"))
+    File.symlink("two", File.join(@music_dir, "two"))
+
+    Track.scan_music_directory
+
+    assert_both_albums_kept
+  end
+
+  test "scan_music_directory keeps the tracks behind a link whose target is not there" do
+    scan_two_albums
+
+    FileUtils.mv(File.join(@music_dir, "two"), File.join(@tmp_root, "two"))
+    File.symlink(File.join(@tmp_root, "unmounted"), File.join(@music_dir, "two"))
+
+    Track.scan_music_directory
+
+    assert_both_albums_kept
+  end
+
+  test "scan_music_directory keeps the tracks of a directory that is now empty" do
+    scan_two_albums
+
+    # What a disk mounted inside the library looks like when it is not mounted.
+    FileUtils.rm_rf(File.join(@music_dir, "two"))
+    Dir.mkdir(File.join(@music_dir, "two"))
+
+    Track.scan_music_directory
+
+    assert_both_albums_kept
+  end
+
+  test "scan_music_directory keeps the tracks whose directory is gone when what is left of the way there is empty" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one/a.mp3")
+    write_music_file("disk/album/b.mp3")
+    Track.scan_music_directory
+
+    FileUtils.rm_rf(File.join(@music_dir, "disk"))
+    Dir.mkdir(File.join(@music_dir, "disk"))
+
+    Track.scan_music_directory
+
+    assert_equal %w[a b], Track.order(:title).pluck(:title)
+  end
+
+  test "scan_music_directory removes the tracks of a directory that was deleted" do
+    scan_two_albums
+
+    FileUtils.rm_rf(File.join(@music_dir, "two"))
+
+    Track.scan_music_directory
+
+    assert_equal %w[a], Track.pluck(:title)
+    assert_not Dir.exist?(File.join(@dash_dir, "b-mp3"))
+  end
+
+  test "scan_music_directory removes the tracks of a directory that was replaced by a file" do
+    scan_two_albums
+
+    FileUtils.rm_rf(File.join(@music_dir, "two"))
+    write_music_file("two", "now a file")
+
+    Track.scan_music_directory
+
+    assert_equal %w[a], Track.pluck(:title)
+  end
+
   test "destroying a track never deletes outside its own DASH directory" do
     write_dash_file("other-mp3/manifest.mpd", "<MPD/>")
     track = build_track.tap(&:save!)
