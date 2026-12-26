@@ -34,6 +34,22 @@ class Track < ApplicationRecord
     Rails.configuration.dash_config.ffmpeg_timeout.seconds + STALE_PROCESSING_MARGIN
   end
 
+  # Where the file with this stored path is. A music directory given as a
+  # relative path makes the stored paths relative too. They are relative to
+  # the application directory, which is the working directory of the
+  # documented start commands; a process started from somewhere else (a
+  # worker, a console) must not look for the files there, and take them for
+  # deleted.
+  def self.absolute_path(path)
+    path = path.to_s
+    path.start_with?("/") ? path : File.join(Rails.root.to_s, path)
+  end
+
+  # Where the track's audio file is (see Track.absolute_path)
+  def file_path
+    self.class.absolute_path(path)
+  end
+
   # Generates an ID from the file path
   def self.create_id_from_path(path)
     # Replace non-alphanumeric characters with - (as well as bytes that are
@@ -160,11 +176,12 @@ class Track < ApplicationRecord
 
     tracks_count = 0
     audio_files = 0
-    Dir.glob("**/*", base: music_dir).sort.each do |relative_path|
+    Dir.glob("**/*", base: absolute_path(music_dir)).sort.each do |relative_path|
+      # Stored as it was found: under the music directory as it was given
       path = File.join(music_dir, relative_path)
 
       begin
-        next unless File.file?(path)
+        next unless File.file?(absolute_path(path))
 
         # An extension that is not valid UTF-8 makes downcase raise; that
         # must only skip this file, not end the scan.
@@ -204,7 +221,7 @@ class Track < ApplicationRecord
     removed = 0
 
     find_each do |track|
-      next unless file_gone?(track.path)
+      next unless file_gone?(track.file_path)
 
       Rails.logger.info("Removing track #{track.id} (#{track.title}): its file is gone")
       track.destroy
@@ -276,7 +293,7 @@ class Track < ApplicationRecord
   # Creates the track for an audio file, or brings the metadata of the track
   # it already has up to date with the file's tags.
   def self.import_file(path)
-    tags = probe_tags(path)
+    tags = probe_tags(absolute_path(path))
     # Not find_by: where prepared statements are off (in development, because
     # of the query log tags) it builds the SQL text with the path in it and
     # then calls blank? on that text, which raises for a path that is not

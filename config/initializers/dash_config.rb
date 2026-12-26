@@ -62,7 +62,10 @@ end
 
 # Ensure necessary directories exist
 FileUtils.mkdir_p(config.dash_dir) unless Dir.exist?(config.dash_dir)
-FileUtils.mkdir_p(config.music_dir) unless Dir.exist?(config.music_dir)
+# A relative music directory is relative to the application directory, not
+# to wherever the process was started from (see Track.absolute_path)
+music_dir = Rails.root.join(config.music_dir)
+FileUtils.mkdir_p(music_dir) unless Dir.exist?(music_dir)
 
 Rails.logger.info "DASH Config: Music dir: #{config.music_dir}"
 Rails.logger.info "DASH Config: DASH dir: #{config.dash_dir}"

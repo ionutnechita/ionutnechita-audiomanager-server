@@ -245,6 +245,28 @@ class TrackTest < ActiveSupport::TestCase
     assert Track.sole.dash_ready?
   end
 
+  test "a relative music directory is looked up in the application, whatever the working directory" do
+    stub_ffprobe("{}", exit_status: 1)
+    relative = Pathname.new(@music_dir).relative_path_from(Rails.root).to_s
+    Rails.configuration.dash_config.music_dir = relative
+    write_music_file("one/a.mp3")
+    deleted = write_music_file("one/b.mp3")
+
+    # From the application directory, as the documented commands run
+    Dir.chdir(Rails.root) { assert_equal 2, Track.scan_music_directory }
+    # The paths are stored as before: under the directory as it was given
+    assert_equal [ "#{relative}/one/a.mp3", "#{relative}/one/b.mp3" ], Track.order(:path).pluck(:path)
+    # ... while the file itself is always addressed in full
+    probed = File.read(@ffprobe_args).lines(chomp: true).last
+    assert probed.start_with?("/"), "ffprobe was given the relative path #{probed}"
+    assert_equal deleted, File.expand_path(probed)
+
+    File.delete(deleted)
+    Dir.chdir(@tmp_root) { assert_equal 1, Track.scan_music_directory }
+
+    assert_equal [ "#{relative}/one/a.mp3" ], Track.pluck(:path)
+  end
+
   test "scan_music_directory keeps every track when the library looks empty" do
     stub_ffprobe("{}", exit_status: 1)
     path = write_music_file("one.mp3")

@@ -55,6 +55,18 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert File.exist?(File.join(@dash_dir, "caf--mp3", "manifest.mpd"))
   end
 
+  test "reads a track with a relative path from the application directory" do
+    stub_ffmpeg_success
+    absolute = write_music_file("song.mp3")
+    track = create_track(path: Pathname.new(absolute).relative_path_from(Rails.root).to_s)
+
+    Dir.chdir(@tmp_root) { assert DashConverterService.new(track).convert_to_dash }
+
+    args = File.readlines(@ffmpeg_args, chomp: true)
+    assert_equal absolute, File.expand_path(args[args.index("-i") + 1].delete_prefix("file:"))
+    assert args[args.index("-i") + 1].start_with?("file:/")
+  end
+
   test "rewrites the manifest for player compatibility" do
     stub_ffmpeg_success
     track = create_track

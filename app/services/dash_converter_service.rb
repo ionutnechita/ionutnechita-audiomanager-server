@@ -50,7 +50,7 @@ class DashConverterService
     cmd = [
       config.ffmpeg_path,
       "-y",                                    # Overwrite existing files
-      "-i", "file:#{track.path}",              # Input file (never an option or URL)
+      "-i", "file:#{track.file_path}",         # Input file (never an option or URL)
       "-map", "0:a",                           # Select only audio stream
       "-c:a", "libopus",
       "-b:a", "80k",                          # Reasonable bitrate
