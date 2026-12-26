@@ -141,18 +141,7 @@ class Track < ApplicationRecord
 
         audio_files += 1
 
-        track_info = extract_track_info(path)
-
-        Rails.logger.info("Processing track: #{track_info[:title]}")
-
-        # Use find_or_create_by with block to set properties
-        track = Track.find_or_create_by(path: track_info[:path]) do |t|
-          t.title = track_info[:title]
-          t.artist = track_info[:artist]
-          t.album = track_info[:album]
-          t.format = track_info[:format]
-          t.slug = unique_slug_for(path)
-        end
+        track = import_file(path)
 
         if track.persisted?
           tracks_count += 1
@@ -195,23 +184,40 @@ class Track < ApplicationRecord
     removed
   end
 
-  # Extracts metadata from the audio file using ffprobe. Falls back to the
-  # file name when ffprobe is missing or cannot read the file.
-  def self.extract_track_info(file_path)
-    tags = probe_tags(file_path)
+  # Creates the track for an audio file, or brings the metadata of the track
+  # it already has up to date with the file's tags.
+  def self.import_file(path)
+    tags = probe_tags(path)
+    track = find_by(path: path)
 
+    if track.nil?
+      Rails.logger.info("Adding track: #{path}")
+      create(track_info(path, tags || {}).merge(path: path, slug: unique_slug_for(path)))
+    else
+      # Without readable tags there is nothing better than what is stored;
+      # a file that ffprobe fails on once must not lose its metadata. The
+      # slug never changes: it names the converted files.
+      track.update(track_info(path, tags)) if tags
+      track
+    end
+  end
+  private_class_method :import_file
+
+  # The metadata of an audio file: its tags, or the file name and "Unknown"
+  # where it has none.
+  def self.track_info(file_path, tags)
     {
       title: tags["title"].presence || File.basename(file_path, ".*"),
       artist: tags["artist"].presence || "Unknown",
       album: tags["album"].presence || "Unknown",
-      format: File.extname(file_path).delete(".").downcase,
-      path: file_path
+      format: File.extname(file_path).delete(".").downcase
     }
   end
-  private_class_method :extract_track_info
+  private_class_method :track_info
 
   # Returns the container-level tags of the file with lower-cased keys
-  # (FLAC and Ogg report them as TITLE, ARTIST, ...), or {} on any failure.
+  # (FLAC and Ogg report them as TITLE, ARTIST, ...): {} for a file without
+  # tags, nil when ffprobe is missing, fails or takes too long.
   def self.probe_tags(file_path)
     # No shell is involved: the path is passed as a single argument, and "--"
     # keeps a file name starting with "-" from being read as an option.
@@ -226,13 +232,13 @@ class Track < ApplicationRecord
       "--", file_path,
       timeout: config.ffprobe_timeout
     )
-    return {} unless status.success?
+    return nil unless status.success?
 
     tags = JSON.parse(output).dig("format", "tags")
     tags.is_a?(Hash) ? tags.transform_keys(&:downcase) : {}
   rescue JSON::ParserError, SystemCallError, BoundedCommand::TimedOut => e
     Rails.logger.warn("Could not read metadata from #{file_path}: #{e.message}")
-    {}
+    nil
   end
   private_class_method :probe_tags
 

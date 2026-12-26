@@ -234,6 +234,37 @@ class TrackTest < ActiveSupport::TestCase
     assert File.exist?(File.join(@dash_dir, "other-mp3/manifest.mpd"))
   end
 
+  test "scan_music_directory refreshes the metadata of tracks whose tags changed" do
+    stub_ffprobe('{"format": {"tags": {"title": "Old Title", "artist": "Old Artist", "album": "Old Album"}}}')
+    write_music_file("one.mp3")
+    Track.scan_music_directory
+    track = Track.sole
+    write_dash_file("one-mp3/manifest.mpd", "<MPD/>")
+
+    stub_ffprobe('{"format": {"tags": {"title": "New Title", "artist": "New Artist"}}}')
+
+    assert_equal 1, Track.scan_music_directory
+    track.reload
+    assert_equal [ "New Title", "New Artist", "Unknown" ], [ track.title, track.artist, track.album ]
+    assert_equal "one-mp3", track.slug
+    assert track.dash_ready?, "the converted files stay with the track"
+  end
+
+  test "scan_music_directory keeps the stored metadata when ffprobe fails" do
+    stub_ffprobe('{"format": {"tags": {"title": "Real Title", "artist": "Someone"}}}')
+    write_music_file("one.mp3")
+    Track.scan_music_directory
+
+    [ -> { stub_ffprobe("{}", exit_status: 1) },
+      -> { stub_ffprobe("not json") },
+      -> { Rails.configuration.dash_config.ffprobe_path = File.join(@tmp_root, "no-such-ffprobe") } ].each do |break_ffprobe|
+      break_ffprobe.call
+
+      assert_equal 1, Track.scan_music_directory
+      assert_equal [ "Real Title", "Someone" ], Track.sole.then { |track| [ track.title, track.artist ] }
+    end
+  end
+
   test "scan_music_directory imports files that share a file name" do
     stub_ffprobe("{}", exit_status: 1)
     write_music_file("a/song.mp3")
