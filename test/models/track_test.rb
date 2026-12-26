@@ -188,6 +188,52 @@ class TrackTest < ActiveSupport::TestCase
     end
   end
 
+  test "scan_music_directory removes tracks whose file is gone, with their DASH files and status" do
+    stub_ffprobe("{}", exit_status: 1)
+    gone = write_music_file("gone.mp3")
+    write_music_file("kept.mp3")
+    Track.scan_music_directory
+    gone_track = Track.find_by!(path: gone)
+    kept_track = Track.find_by!(title: "kept")
+    write_dash_file("gone-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("gone-mp3/stream.m4s", "data")
+    write_dash_file("kept-mp3/manifest.mpd", "<MPD/>")
+    gone_track.set_dash_status(status: "ready", url: "/dash/gone-mp3/manifest.mpd")
+
+    File.delete(gone)
+
+    assert_equal 1, Track.scan_music_directory
+    assert_equal [ kept_track ], Track.all.to_a
+    assert_not Dir.exist?(File.join(@dash_dir, "gone-mp3"))
+    assert_nil Rails.cache.read("dash_status:#{gone_track.id}")
+    assert kept_track.dash_ready?
+  end
+
+  test "scan_music_directory keeps every track when the library looks empty" do
+    stub_ffprobe("{}", exit_status: 1)
+    path = write_music_file("one.mp3")
+    Track.scan_music_directory
+    write_dash_file("one-mp3/manifest.mpd", "<MPD/>")
+
+    # What an unmounted disk looks like: the directory is there, the files are not.
+    File.delete(path)
+
+    assert_equal 0, Track.scan_music_directory
+    assert_equal 1, Track.count
+    assert Track.sole.dash_ready?
+  end
+
+  test "destroying a track never deletes outside its own DASH directory" do
+    write_dash_file("other-mp3/manifest.mpd", "<MPD/>")
+    track = build_track.tap(&:save!)
+    track.update_column(:slug, "..")
+
+    track.destroy
+
+    assert Dir.exist?(@dash_dir)
+    assert File.exist?(File.join(@dash_dir, "other-mp3/manifest.mpd"))
+  end
+
   test "scan_music_directory imports files that share a file name" do
     stub_ffprobe("{}", exit_status: 1)
     write_music_file("a/song.mp3")

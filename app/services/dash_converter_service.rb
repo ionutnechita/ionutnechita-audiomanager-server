@@ -87,6 +87,14 @@ class DashConverterService
 
       fix_manifest_for_compatibility(work_manifest)
 
+      # A rescan may have removed the track while ffmpeg was running; its
+      # output must not be published with no track left to own it.
+      unless Track.exists?(track.id)
+        Rails.logger.info("Track #{track.title} was removed during its conversion; discarding the result")
+        track.clear_dash_status
+        return true
+      end
+
       FileUtils.rm_rf(output_dir)
       File.rename(work_dir, output_dir)
 

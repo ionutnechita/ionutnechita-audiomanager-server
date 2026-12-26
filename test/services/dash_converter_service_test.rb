@@ -98,6 +98,17 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_equal [ "manifest.mpd" ], Dir.children(File.join(@dash_dir, "song-mp3"))
   end
 
+  test "discards the result for a track that was removed while ffmpeg was running" do
+    stub_ffmpeg_success
+    track = create_track
+    Track.where(id: track.id).delete_all
+
+    assert DashConverterService.new(track).convert_to_dash
+
+    assert_empty Dir.children(@dash_dir)
+    assert_nil Rails.cache.read("dash_status:#{track.id}")
+  end
+
   test "reports a failed conversion without leaking ffmpeg output" do
     Rails.configuration.dash_config.ffmpeg_path = write_script("ffmpeg", <<~SH)
       echo "/srv/private/music/song.mp3: No such file or directory" >&2

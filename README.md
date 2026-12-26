@@ -13,7 +13,10 @@ serves the resulting manifests and segments. A single-page player
 1. `POST /api/tracks/rescan` walks the music directory and creates a `Track`
    row for every `.mp3`, `.flac`, `.wav`, `.ogg` and `.m4a` file. Title, artist
    and album come from the file's tags; the file name is used when there are
-   none. Each track gets a slug derived from its file name.
+   none. Each track gets a slug derived from its file name. A track whose
+   file is no longer on disk is removed, together with its converted files.
+   As a precaution nothing is removed when the scan finds no audio file at
+   all, which is what a music directory on an unmounted disk looks like.
 2. `POST /api/prepare-dash` queues a `DashConversionJob` for a track. The job
    runs `ffmpeg` and writes `manifest.mpd` and `stream.m4s` to
    `<DASH directory>/<slug>/`.

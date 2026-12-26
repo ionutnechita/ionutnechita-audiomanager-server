@@ -7,6 +7,9 @@ class Track < ApplicationRecord
   validates :slug, presence: true, uniqueness: true,
                    format: { with: /\A[a-zA-Z0-9-]+\z/ }
 
+  # A track that is removed takes its converted files and its status with it.
+  after_destroy :remove_dash_output
+
   # Added to the ffmpeg time limit before a "processing" conversion is
   # considered lost (time for the job to start, publish the result and report).
   STALE_PROCESSING_MARGIN = 10.minutes
@@ -124,6 +127,7 @@ class Track < ApplicationRecord
     allowed_exts = config.allowed_exts
 
     tracks_count = 0
+    audio_files = 0
     Dir.glob("**/*", base: music_dir).sort.each do |relative_path|
       path = File.join(music_dir, relative_path)
 
@@ -134,6 +138,8 @@ class Track < ApplicationRecord
         # only skip this file, not end the scan.
         ext = File.extname(path).downcase
         next unless allowed_exts.include?(ext)
+
+        audio_files += 1
 
         track_info = extract_track_info(path)
 
@@ -159,7 +165,34 @@ class Track < ApplicationRecord
       end
     end
 
+    if audio_files.zero?
+      # An empty library is far more often a disk that is not mounted than a
+      # collection that was deleted on purpose; dropping every track and its
+      # converted files for that would be costly to undo.
+      Rails.logger.warn("No audio files found in #{music_dir}; not removing any tracks") if exists?
+    else
+      remove_missing_tracks
+    end
+
     tracks_count
+  end
+
+  # Removes the tracks whose file is no longer on disk (wherever it was),
+  # along with their converted files. Returns how many were removed.
+  def self.remove_missing_tracks
+    removed = 0
+
+    find_each do |track|
+      next if File.exist?(track.path)
+
+      Rails.logger.info("Removing track #{track.id} (#{track.title}): its file is gone")
+      track.destroy
+      removed += 1
+    rescue => e
+      Rails.logger.error("Could not remove track #{track.id}: #{e.message}")
+    end
+
+    removed
   end
 
   # Extracts metadata from the audio file using ffprobe. Falls back to the
@@ -202,4 +235,15 @@ class Track < ApplicationRecord
     {}
   end
   private_class_method :probe_tags
+
+  private
+
+  def remove_dash_output
+    # The slug becomes a directory name; one that does not look like a slug
+    # must never be turned into a path that is deleted.
+    if slug.to_s.match?(/\A[a-zA-Z0-9-]+\z/)
+      FileUtils.rm_rf(Rails.root.join(Rails.configuration.dash_config.dash_dir, slug))
+    end
+    clear_dash_status
+  end
 end
