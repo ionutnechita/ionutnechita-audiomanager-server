@@ -43,6 +43,18 @@ class DashConverterServiceTest < ActiveSupport::TestCase
     assert_equal "/dash/song-mp3/manifest.mpd", Rails.cache.read("dash_status:#{track.id}")[:url]
   end
 
+  test "passes a path that is not valid UTF-8 to ffmpeg byte for byte" do
+    stub_ffmpeg_success
+    path = File.join(@music_dir, "caf\xE9.mp3".b).force_encoding(Encoding::UTF_8)
+    track = create_track(path: path, slug: "caf--mp3")
+
+    assert DashConverterService.new(track.reload).convert_to_dash
+
+    args = File.binread(@ffmpeg_args).lines(chomp: true)
+    assert_equal "file:#{path}".b, args[args.index("-i") + 1]
+    assert File.exist?(File.join(@dash_dir, "caf--mp3", "manifest.mpd"))
+  end
+
   test "rewrites the manifest for player compatibility" do
     stub_ffmpeg_success
     track = create_track

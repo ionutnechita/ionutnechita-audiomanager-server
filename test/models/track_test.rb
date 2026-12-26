@@ -7,6 +7,14 @@ class TrackTest < ActiveSupport::TestCase
     def read(...) = super.tap { sleep 0.05 }
   end
 
+  # Creates a music file whose name is not valid UTF-8. Linux file systems
+  # take any bytes; where the file system refuses, the test is skipped.
+  def write_latin1_music_file(name)
+    write_music_file(name)
+  rescue Errno::EILSEQ, Errno::EINVAL
+    skip "this file system does not accept file names that are not valid UTF-8"
+  end
+
   def build_track(**attributes)
     Track.new({ title: "Song", path: "/music/song.mp3", slug: "song-mp3" }.merge(attributes))
   end
@@ -275,15 +283,54 @@ class TrackTest < ActiveSupport::TestCase
     assert_equal 2, Track.distinct.count(:slug)
   end
 
-  test "scan_music_directory skips file names that are not valid UTF-8 and carries on" do
+  test "scan_music_directory imports file names that are not valid UTF-8" do
     stub_ffprobe("{}", exit_status: 1)
     write_music_file("a.mp3")
-    write_music_file("b.MP\xFF".b)
-    write_music_file("c\xE9.mp3".b)
+    latin1 = write_latin1_music_file("caf\xE9 \x93live\x94.mp3".b)
+
+    assert_equal 2, Track.scan_music_directory
+
+    track = Track.find_by!(slug: "caf---live--mp3")
+    assert_equal "café “live”", track.title
+    assert track.title.valid_encoding?
+    # The path is what the file is opened with, so it keeps the original bytes.
+    assert_equal latin1.b, track.path.b
+    assert File.exist?(track.path)
+    # It was the last file scanned, so the recorded ffprobe call is for it.
+    assert_equal latin1.b, File.binread(@ffprobe_args).lines(chomp: true).last
+    assert_equal [ "a", "café “live”" ], Track.order(:title).pluck(:title)
+
+    assert_no_difference -> { Track.count } do
+      assert_equal 2, Track.scan_music_directory
+    end
+  end
+
+  test "scan_music_directory prefers the tags over a file name that is not valid UTF-8" do
+    stub_ffprobe('{"format": {"tags": {"title": "Café"}}}')
+    write_latin1_music_file("caf\xE9.mp3".b)
+
+    assert_equal 1, Track.scan_music_directory
+    assert_equal "Café", Track.sole.title
+  end
+
+  test "scan_music_directory skips a file whose extension is not valid UTF-8 and carries on" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("a.mp3")
+    write_latin1_music_file("b.MP\xFF".b)
     write_music_file("d.mp3")
 
     assert_equal 2, Track.scan_music_directory
     assert_equal [ "a", "d" ], Track.order(:title).pluck(:title)
+  end
+
+  test "a track whose path is not valid UTF-8 can be listed and converted to a slug" do
+    path = "/music/\xC4lbum/s\xF6ng.flac".b.force_encoding(Encoding::UTF_8)
+
+    assert_equal "s-ng-flac", Track.create_id_from_path(path)
+    track = build_track(path: path, slug: Track.unique_slug_for(path)).tap(&:save!)
+    assert_equal path.b, Track.find(track.id).path.b
+    assert_includes build_track(path: path, slug: "other").tap(&:valid?).errors[:path], "has already been taken"
+    assert_includes build_track(path: " ").tap(&:valid?).errors[:path], "can't be blank"
   end
 
   test "scan_music_directory reads tags from ffprobe" do

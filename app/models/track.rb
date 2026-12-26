@@ -1,7 +1,12 @@
 class Track < ApplicationRecord
   # Validations
   validates :title, presence: true
-  validates :path, presence: true, uniqueness: true
+  # The path is kept byte for byte as the file system reports it, because it
+  # is what the file is opened with. On Linux a file name is any sequence of
+  # bytes and need not be valid UTF-8 (names written by older systems are
+  # often ISO-8859-1). The stock validators call blank? on the value, which
+  # raises for such a string, so the path has its own checks.
+  validate :path_must_be_present_and_unique
   # The slug names the track's directory under the DASH directory and is part
   # of its public URL, so it must never contain path separators or dots.
   validates :slug, presence: true, uniqueness: true,
@@ -28,8 +33,9 @@ class Track < ApplicationRecord
 
   # Generates an ID from the file path
   def self.create_id_from_path(path)
-    # Replace non-alphanumeric characters with -
-    File.basename(path).gsub(/[^a-zA-Z0-9]/, "-")
+    # Replace non-alphanumeric characters with - (as well as bytes that are
+    # not valid UTF-8, which gsub would raise on)
+    File.basename(path).scrub("-").gsub(/[^a-zA-Z0-9]/, "-")
   end
 
   # Generates a slug for the file that no other track is using. Files with the
@@ -134,8 +140,8 @@ class Track < ApplicationRecord
       begin
         next unless File.file?(path)
 
-        # A file name that is not valid UTF-8 makes downcase raise; that must
-        # only skip this file, not end the scan.
+        # An extension that is not valid UTF-8 makes downcase raise; that
+        # must only skip this file, not end the scan.
         ext = File.extname(path).downcase
         next unless allowed_exts.include?(ext)
 
@@ -207,13 +213,24 @@ class Track < ApplicationRecord
   # where it has none.
   def self.track_info(file_path, tags)
     {
-      title: tags["title"].presence || File.basename(file_path, ".*"),
+      title: tags["title"].presence || display_name(File.basename(file_path, ".*")),
       artist: tags["artist"].presence || "Unknown",
       album: tags["album"].presence || "Unknown",
       format: File.extname(file_path).delete(".").downcase
     }
   end
   private_class_method :track_info
+
+  # A file name as valid UTF-8, for display. A name that is not UTF-8 is read
+  # as Windows-1252, which covers ISO-8859-1 file names; the few bytes that
+  # mean nothing there become replacement characters.
+  def self.display_name(name)
+    name = name.dup.force_encoding(Encoding::UTF_8)
+    return name if name.valid_encoding?
+
+    name.force_encoding(Encoding::Windows_1252).encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+  end
+  private_class_method :display_name
 
   # Returns the container-level tags of the file with lower-cased keys
   # (FLAC and Ogg report them as TITLE, ARTIST, ...): {} for a file without
@@ -243,6 +260,14 @@ class Track < ApplicationRecord
   private_class_method :probe_tags
 
   private
+
+  def path_must_be_present_and_unique
+    if path.to_s.b.strip.empty?
+      errors.add(:path, :blank)
+    elsif Track.where(path: path).where.not(id: id).exists?
+      errors.add(:path, :taken)
+    end
+  end
 
   def remove_dash_output
     # The slug becomes a directory name; one that does not look like a slug

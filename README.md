@@ -13,9 +13,10 @@ serves the resulting manifests and segments. A single-page player
 1. `POST /api/tracks/rescan` walks the music directory and creates a `Track`
    row for every `.mp3`, `.flac`, `.wav`, `.ogg` and `.m4a` file. Title, artist
    and album come from the file's tags; the file name is used when there are
-   none. Each track gets a slug derived from its file name. Tracks that are
-   already known get their title, artist and album updated from the file's
-   current tags (the slug and the converted files stay as they are). A track
+   none (a name that is not valid UTF-8 is read as Windows-1252/ISO-8859-1
+   for the title). Each track gets a slug derived from its file name. Tracks
+   that are already known get their title, artist and album updated from the
+   file's current tags (the slug and the converted files stay as they are). A track
    whose file is no longer on disk is removed, together with its converted
    files. As a precaution nothing is removed when the scan finds no audio file
    at all, which is what a music directory on an unmounted disk looks like.
