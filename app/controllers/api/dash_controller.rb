@@ -11,7 +11,7 @@ module Api
         return render json: { error: "Track ID is required" }, status: :bad_request
       end
 
-      track = Track.find_by(id: track_id)
+      track = find_track(track_id)
       unless track
         return render json: { error: "Track not found" }, status: :not_found
       end
@@ -48,7 +48,7 @@ module Api
     # GET /api/status/:id
     # Returns the DASH processing status for a track
     def status
-      track = Track.find_by(id: params[:id])
+      track = find_track(params[:id])
 
       unless track
         return render json: { error: "Track not found" }, status: :not_found
@@ -58,7 +58,7 @@ module Api
     end
 
     def stream
-      track = Track.find_by(id: params[:id])
+      track = find_track(params[:id])
 
       unless track
         return render json: { error: "Track not found" }, status: :not_found
@@ -73,6 +73,13 @@ module Api
     end
 
     private
+
+    # The track with this id, if there is one. Only a whole number names a
+    # track: the database would read "1abc", 1.9 and true as 1, and answer
+    # for a track that was not asked for.
+    def find_track(id)
+      Track.find_by(id: id) if id.is_a?(Integer) || (id.is_a?(String) && id.match?(/\A\d+\z/))
+    end
 
     # Accepts { "track": { "track_id": 1 } }; anything else yields no track_id.
     def dash_params

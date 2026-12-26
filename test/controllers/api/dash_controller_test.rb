@@ -81,6 +81,31 @@ module Api
       assert_equal({ "error" => "Track not found" }, response.parsed_body)
     end
 
+    test "only a whole number is taken for a track id" do
+      track = create_track
+      track.set_dash_status(status: "error", error: "Error creating DASH manifest")
+
+      [ "#{track.id}abc", "#{track.id}e3", "#{track.id}%0A", "0x#{track.id}" ].each do |id|
+        get "/api/status/#{id}"
+        assert_response :not_found, "status of #{id}"
+
+        get "/api/stream/#{id}"
+        assert_response :not_found, "stream of #{id}"
+      end
+
+      [ "#{track.id} OR 1=1", "#{track.id}abc", track.id + 0.9, true ].each do |id|
+        assert_no_enqueued_jobs do
+          post "/api/prepare-dash", params: { track: { track_id: id } }, as: :json
+        end
+        assert_response :not_found, "prepare-dash of #{id.inspect}"
+      end
+
+      assert_enqueued_jobs 1, only: DashConversionJob do
+        post "/api/prepare-dash", params: { track: { track_id: track.id.to_s } }, as: :json
+      end
+      assert_response :success
+    end
+
     test "status reports not_started, error and ready" do
       track = create_track
 
