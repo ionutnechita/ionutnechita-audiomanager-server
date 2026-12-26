@@ -71,6 +71,50 @@ class TrackTest < ActiveSupport::TestCase
     assert_equal slug, Track.unique_slug_for("/music/b/song.mp3")
   end
 
+  # Two paths with the same file name whose SHA-256 digests begin with the
+  # same eight hex digits. Found by trying, which takes a fraction of a second.
+  def paths_with_colliding_digests(directory)
+    seen = {}
+    (0..).each do |number|
+      path = File.join(directory, "n#{number}", "song.mp3")
+      prefix = Digest::SHA256.hexdigest(path)[0, 8]
+      return [ seen[prefix], path ] if seen.key?(prefix)
+
+      seen[prefix] = path
+    end
+  end
+
+  test "unique_slug_for gives every file its own slug when the short digests of two paths are the same" do
+    first, second = paths_with_colliding_digests("/music")
+    build_track(path: "/music/song.mp3").save!
+    first_slug = Track.unique_slug_for(first)
+    build_track(path: first, slug: first_slug).save!
+
+    second_slug = Track.unique_slug_for(second)
+
+    assert_match(/\Asong-mp3-[0-9a-f]{8}\z/, first_slug)
+    assert_match(/\Asong-mp3-[0-9a-f]{9,}\z/, second_slug)
+    assert second_slug.start_with?(first_slug)
+    assert build_track(path: second, slug: second_slug).save
+  end
+
+  test "scan_music_directory leaves the converted files of a track alone when another file is given its slug" do
+    stub_ffprobe("{}", exit_status: 1)
+    first, second = paths_with_colliding_digests(@music_dir)
+    # Scanned first, so this one gets the plain slug and the others a digest
+    write_music_file("a/song.mp3")
+    File.write(first.tap { |path| FileUtils.mkdir_p(File.dirname(path)) }, "not really audio")
+    Track.scan_music_directory
+    converted = Track.find_by!(path: first)
+    write_dash_file("#{converted.slug}/manifest.mpd", "<MPD/>")
+
+    File.write(second.tap { |path| FileUtils.mkdir_p(File.dirname(path)) }, "not really audio")
+    Track.scan_music_directory
+
+    assert converted.dash_ready?, "the converted files of a track that still exists were deleted"
+    assert_equal 3, Track.distinct.count(:slug)
+  end
+
   test "dash_ready? and dash_url depend on the manifest being on disk" do
     track = build_track
 

@@ -60,12 +60,29 @@ class Track < ApplicationRecord
   # Generates a slug for the file that no other track is using. Files with the
   # same name in different directories (or names that only differ in
   # punctuation) would otherwise collide and all but the first be dropped.
+  #
+  # The slug of such a file ends in the first eight hex digits of its path's
+  # digest. Two paths can share those, so the digits are extended until the
+  # slug is free: a slug that another track has is never handed out.
   def self.unique_slug_for(path)
     slug = create_id_from_path(path)
-    return slug unless where(slug: slug).where.not(path: path).exists?
+    return slug unless slug_of_another_track?(slug, path)
 
-    "#{slug}-#{Digest::SHA256.hexdigest(path)[0, 8]}"
+    digest = Digest::SHA256.hexdigest(path)
+    (8..digest.length).each do |digits|
+      candidate = "#{slug}-#{digest[0, digits]}"
+      return candidate unless slug_of_another_track?(candidate, path)
+    end
+
+    # Not reached unless two paths have the same SHA-256 digest; saving the
+    # track then fails on the slug that is taken.
+    "#{slug}-#{digest}"
   end
+
+  def self.slug_of_another_track?(slug, path)
+    where(slug: slug).where.not(path: path).exists?
+  end
+  private_class_method :slug_of_another_track?
 
   # Checks if the track has a DASH manifest available
   def dash_ready?
@@ -323,6 +340,9 @@ class Track < ApplicationRecord
   def self.discard_unowned_dash_output(slug)
     dir = dash_output_dir(slug)
     return unless dir && File.exist?(dir)
+    # Never the files of a track that exists, whatever led to its slug
+    # being chosen for another file.
+    return if exists?(slug: slug)
 
     Rails.logger.warn("Removing converted files left in #{dir} by a track that no longer exists")
     FileUtils.rm_rf(dir)
