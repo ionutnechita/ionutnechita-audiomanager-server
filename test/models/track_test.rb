@@ -217,6 +217,34 @@ class TrackTest < ActiveSupport::TestCase
     assert kept_track.dash_ready?
   end
 
+  test "scan_music_directory does not give a new track the converted files left under its slug" do
+    stub_ffprobe("{}", exit_status: 1)
+    # Left behind by a track that was removed without its files being
+    # deleted (the process died first), or by an earlier database.
+    write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("song-mp3/stream.m4s", "another song")
+    write_music_file("song.mp3")
+
+    Track.scan_music_directory
+
+    track = Track.sole
+    assert_equal "song-mp3", track.slug
+    assert_not track.dash_ready?
+    assert_equal({ status: "not_started" }, track.dash_status)
+    assert_not Dir.exist?(File.join(@dash_dir, "song-mp3"))
+  end
+
+  test "scan_music_directory leaves the converted files of a known track alone" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("song.mp3")
+    Track.scan_music_directory
+    write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+
+    Track.scan_music_directory
+
+    assert Track.sole.dash_ready?
+  end
+
   test "scan_music_directory keeps every track when the library looks empty" do
     stub_ffprobe("{}", exit_status: 1)
     path = write_music_file("one.mp3")

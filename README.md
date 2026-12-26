@@ -14,7 +14,9 @@ serves the resulting manifests and segments. A single-page player
    row for every `.mp3`, `.flac`, `.wav`, `.ogg` and `.m4a` file. Title, artist
    and album come from the file's tags; the file name is used when there are
    none (a name that is not valid UTF-8 is read as Windows-1252/ISO-8859-1
-   for the title). Each track gets a slug derived from its file name. Tracks
+   for the title). Each track gets a slug derived from its file name;
+   converted files already lying under the slug of a newly added track belong
+   to a track that no longer exists and are deleted. Tracks
    that are already known get their title, artist and album updated from the
    file's current tags (the slug and the converted files stay as they are). A track
    whose file is no longer on disk is removed, together with its converted

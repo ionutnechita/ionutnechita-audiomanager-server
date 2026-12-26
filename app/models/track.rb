@@ -281,7 +281,9 @@ class Track < ApplicationRecord
 
     if track.nil?
       Rails.logger.info("Adding track: #{path}")
-      create(track_info(path, tags || {}).merge(path: path, slug: unique_slug_for(path)))
+      slug = unique_slug_for(path)
+      discard_unowned_dash_output(slug)
+      create(track_info(path, tags || {}).merge(path: path, slug: slug))
     else
       # Without readable tags there is nothing better than what is stored;
       # a file that ffprobe fails on once must not lose its metadata. The
@@ -291,6 +293,29 @@ class Track < ApplicationRecord
     end
   end
   private_class_method :import_file
+
+  # Deletes converted files found under a slug that no track has. They were
+  # left by a track that was removed without its files being deleted (the
+  # process was killed first, or the database was replaced) and belong to
+  # another file; a new track given that slug would otherwise count as
+  # converted and play them.
+  def self.discard_unowned_dash_output(slug)
+    dir = dash_output_dir(slug)
+    return unless dir && File.exist?(dir)
+
+    Rails.logger.warn("Removing converted files left in #{dir} by a track that no longer exists")
+    FileUtils.rm_rf(dir)
+  end
+  private_class_method :discard_unowned_dash_output
+
+  # The directory the converted files of the track with this slug are in.
+  # The slug becomes a directory name; one that does not look like a slug
+  # (nil here) must never be turned into a path that is deleted.
+  def self.dash_output_dir(slug)
+    return nil unless slug.to_s.match?(/\A[a-zA-Z0-9-]+\z/)
+
+    Rails.root.join(Rails.configuration.dash_config.dash_dir, slug)
+  end
 
   # The metadata of an audio file: its tags, or the file name and "Unknown"
   # where it has none.
@@ -353,11 +378,8 @@ class Track < ApplicationRecord
   end
 
   def remove_dash_output
-    # The slug becomes a directory name; one that does not look like a slug
-    # must never be turned into a path that is deleted.
-    if slug.to_s.match?(/\A[a-zA-Z0-9-]+\z/)
-      FileUtils.rm_rf(Rails.root.join(Rails.configuration.dash_config.dash_dir, slug))
-    end
+    dir = self.class.dash_output_dir(slug)
+    FileUtils.rm_rf(dir) if dir
     clear_dash_status
   end
 end
