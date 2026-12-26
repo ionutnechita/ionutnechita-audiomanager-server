@@ -481,6 +481,47 @@ class TrackTest < ActiveSupport::TestCase
     assert_both_albums_kept
   end
 
+  test "scan_music_directory removes a track whose file was replaced by a directory with something in it" do
+    scan_two_albums
+
+    File.delete(File.join(@music_dir, "two", "b.mp3"))
+    write_music_file("two/b.mp3/part-1.mp3")
+
+    Track.scan_music_directory
+
+    assert_equal %w[a part-1], Track.order(:title).pluck(:title)
+    assert_not Dir.exist?(File.join(@dash_dir, "b-mp3"))
+  end
+
+  test "scan_music_directory keeps a track whose file was replaced by an empty directory" do
+    scan_two_albums
+
+    # A mount point is an empty directory while nothing is mounted on it.
+    File.delete(File.join(@music_dir, "two", "b.mp3"))
+    Dir.mkdir(File.join(@music_dir, "two", "b.mp3"))
+    write_music_file("two/c.mp3")
+
+    Track.scan_music_directory
+
+    assert_equal %w[a b c], Track.order(:title).pluck(:title)
+    assert Track.find_by(title: "b").dash_ready?
+  end
+
+  test "scan_music_directory keeps a track whose file was replaced by a link to a directory" do
+    scan_two_albums
+
+    # Where the link leads may be another disk, with other files on it today.
+    File.delete(File.join(@music_dir, "two", "b.mp3"))
+    write_file(@tmp_root, "other-disk/c.mp3", "not really audio")
+    File.symlink(File.join(@tmp_root, "other-disk"), File.join(@music_dir, "two", "b.mp3"))
+    write_music_file("two/c.mp3")
+
+    Track.scan_music_directory
+
+    assert_equal %w[a b c], Track.order(:title).pluck(:title)
+    assert Track.find_by(title: "b").dash_ready?
+  end
+
   test "scan_music_directory removes the tracks of a directory that was replaced by a file" do
     scan_two_albums
 

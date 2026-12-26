@@ -259,9 +259,13 @@ class Track < ApplicationRecord
   # - a symbolic link on the way to the file whose target is not there;
   # - a directory on the way to the file that is now completely empty, which
   #   is what the mount point of a disk that is not mounted looks like.
+  #
+  # A directory that has the file's name counts as a deleted file when it is
+  # certain that it took the file's place (see replaced_by_directory?).
   def self.file_gone?(path)
     begin
-      File.stat(path)
+      return replaced_by_directory?(path) if File.stat(path).directory?
+
       return false
     rescue Errno::ENOENT, Errno::ENOTDIR
       # Not there: find out below whether that can be trusted.
@@ -287,6 +291,18 @@ class Track < ApplicationRecord
     false
   end
   private_class_method :file_gone?
+
+  # True when the directory at +path+, where a track's file was, shows that
+  # the file was deleted: the directory is really there (not behind a link,
+  # which may lead to another disk) and has something in it. An empty one may
+  # be the mount point of something that is not mounted, and is left alone.
+  def self.replaced_by_directory?(path)
+    return true if File.lstat(path).directory? && !Dir.children(path).empty?
+
+    Rails.logger.warn("Keeping the track for #{path}: an empty directory or a link to a directory has its name")
+    false
+  end
+  private_class_method :replaced_by_directory?
 
   # +path+ itself if something by that name exists (lstat does not follow a
   # link), otherwise the closest entry on the way to it that does.
