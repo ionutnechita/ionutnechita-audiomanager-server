@@ -15,6 +15,9 @@ Rails.application.routes.draw do
 
   match "/404", to: "errors#not_found", via: :all
   match "/500", to: "errors#internal_error", via: :all
+  # Every other error Rails answers on its own (400 for a body or parameter
+  # it cannot read, 405, 406, ...): config.exceptions_app sends them here.
+  match "/:status", to: "errors#show", via: :all, constraints: { status: /[45]\d\d/ }
 
   namespace :api do
     # Routes for tracks

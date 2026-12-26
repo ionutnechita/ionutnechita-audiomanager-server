@@ -68,7 +68,10 @@ All responses are JSON unless noted.
 | `GET` | `/up` | Health check: `200` when the app has booted. |
 | `GET` | `/` | The bundled web player. |
 
-Unknown routes answer `{"error": "Resource not found", "status": 404}`.
+Unknown routes answer `{"error": "Resource not found", "status": 404}`. A
+request that Rails itself turns down is answered in the same shape, for
+example `{"error": "Bad Request", "status": 400}` for a JSON body that cannot
+be parsed.
 
 Example:
 
