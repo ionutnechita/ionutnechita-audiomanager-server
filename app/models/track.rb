@@ -277,7 +277,11 @@ class Track < ApplicationRecord
   # it already has up to date with the file's tags.
   def self.import_file(path)
     tags = probe_tags(path)
-    track = find_by(path: path)
+    # Not find_by: where prepared statements are off (in development, because
+    # of the query log tags) it builds the SQL text with the path in it and
+    # then calls blank? on that text, which raises for a path that is not
+    # valid UTF-8. A relation hands the same query over unexamined.
+    track = where(path: path).take
 
     if track.nil?
       Rails.logger.info("Adding track: #{path}")

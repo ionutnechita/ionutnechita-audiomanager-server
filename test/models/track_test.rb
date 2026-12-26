@@ -450,6 +450,22 @@ class TrackTest < ActiveSupport::TestCase
     end
   end
 
+  test "scan_music_directory imports file names that are not valid UTF-8 without prepared statements" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("ascii.mp3")
+    latin1 = write_latin1_music_file("caf\xE9.mp3".b)
+
+    # As in development, where query log tags turn prepared statements off
+    # and every value becomes part of the SQL text.
+    Track.lease_connection.unprepared_statement do
+      assert_equal 2, Track.scan_music_directory
+      assert_equal 2, Track.scan_music_directory
+    end
+
+    assert_equal [ "ascii", "caf\u00E9" ], Track.order(:title).pluck(:title)
+    assert_equal latin1.b, Track.find_by(title: "caf\u00E9").path.b
+  end
+
   test "scan_music_directory prefers the tags over a file name that is not valid UTF-8" do
     stub_ffprobe('{"format": {"tags": {"title": "Café"}}}')
     write_latin1_music_file("caf\xE9.mp3".b)
