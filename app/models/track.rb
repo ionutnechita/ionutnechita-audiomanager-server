@@ -233,12 +233,20 @@ class Track < ApplicationRecord
       # Not there: find out below whether that can be trusted.
     end
 
+    # What is left of the way to the file: the file's own name when it is a
+    # link that leads nowhere, otherwise the closest directory (or link, or
+    # file) above it that exists.
+    remainder = closest_existing_entry(path)
+    if remainder == path
+      Rails.logger.warn("Keeping the track for #{path}: it is a link whose target is not there")
+      return false
+    end
+
     # stat follows a link, and fails when it leads nowhere. Listing fails for
     # a directory that cannot be read.
-    ancestor = closest_existing_ancestor(path)
-    return true unless File.stat(ancestor).directory? && Dir.children(ancestor).empty?
+    return true unless File.stat(remainder).directory? && Dir.children(remainder).empty?
 
-    Rails.logger.warn("Keeping the track for #{path}: #{ancestor} is empty, as if a disk were not mounted")
+    Rails.logger.warn("Keeping the track for #{path}: #{remainder} is empty, as if a disk were not mounted")
     false
   rescue SystemCallError => e
     Rails.logger.warn("Keeping the track for #{path}: cannot tell whether its file was deleted (#{e.message})")
@@ -246,22 +254,24 @@ class Track < ApplicationRecord
   end
   private_class_method :file_gone?
 
-  # The closest directory (or link, or file) on the way to +path+ that exists.
-  def self.closest_existing_ancestor(path)
+  # +path+ itself if something by that name exists (lstat does not follow a
+  # link), otherwise the closest entry on the way to it that does.
+  def self.closest_existing_entry(path)
     loop do
-      parent = File.dirname(path)
-      return parent if parent == path
-
-      path = parent
       begin
         File.lstat(path)
         return path
       rescue Errno::ENOENT, Errno::ENOTDIR
         # Keep going up
       end
+
+      parent = File.dirname(path)
+      return parent if parent == path
+
+      path = parent
     end
   end
-  private_class_method :closest_existing_ancestor
+  private_class_method :closest_existing_entry
 
   # Creates the track for an audio file, or brings the metadata of the track
   # it already has up to date with the file's tags.

@@ -283,6 +283,23 @@ class TrackTest < ActiveSupport::TestCase
     assert_both_albums_kept
   end
 
+  test "scan_music_directory keeps a track whose file is a link to a target that is not there" do
+    stub_ffprobe("{}", exit_status: 1)
+    write_music_file("one/a.mp3")
+    target = write_file(@tmp_root, "other-disk/b.mp3", "not really audio")
+    File.symlink(target, File.join(@music_dir, "one", "b.mp3"))
+    Track.scan_music_directory
+    write_dash_file("a-mp3/manifest.mpd", "<MPD/>")
+    write_dash_file("b-mp3/manifest.mpd", "<MPD/>")
+
+    # The disk the link points into is not mounted.
+    FileUtils.rm_rf(File.join(@tmp_root, "other-disk"))
+
+    Track.scan_music_directory
+
+    assert_both_albums_kept
+  end
+
   test "scan_music_directory keeps the tracks of a directory that is now empty" do
     scan_two_albums
 
