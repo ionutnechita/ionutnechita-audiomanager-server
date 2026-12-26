@@ -20,6 +20,54 @@ module Api
       ], response.parsed_body.sort_by { |track| track["id"] }
     end
 
+    test "index returns every track in id order when no page is asked for" do
+      ids = Array.new(3) { |i| create_track(path: File.join(@music_dir, "#{i}.mp3"), slug: "t#{i}-mp3").id }
+
+      get "/api/tracks"
+
+      assert_response :success
+      assert_equal ids, response.parsed_body.pluck("id")
+      assert_nil response.headers["X-Total-Count"]
+    end
+
+    test "index returns the page selected with limit and offset" do
+      ids = Array.new(5) { |i| create_track(path: File.join(@music_dir, "#{i}.mp3"), slug: "t#{i}-mp3").id }
+
+      get "/api/tracks", params: { limit: 2, offset: 1 }
+      assert_response :success
+      assert_equal ids[1, 2], response.parsed_body.pluck("id")
+      assert_equal "5", response.headers["X-Total-Count"]
+      assert_equal %w[id title artist album format dash_url], response.parsed_body.first.keys
+
+      get "/api/tracks", params: { limit: 2 }
+      assert_equal ids[0, 2], response.parsed_body.pluck("id")
+
+      get "/api/tracks", params: { offset: 3 }
+      assert_equal ids[3, 2], response.parsed_body.pluck("id")
+
+      get "/api/tracks", params: { limit: 2, offset: 10 }
+      assert_response :success
+      assert_equal [], response.parsed_body
+      assert_equal "5", response.headers["X-Total-Count"]
+    end
+
+    test "index rejects limit and offset values that are not sensible numbers" do
+      create_track
+
+      [ { limit: "0" }, { limit: "-1" }, { limit: "abc" }, { limit: "1.5" }, { limit: "" }, { limit: "1001" },
+        { limit: "99999999999999999999" }, { limit: [ "1" ] }, { limit: { a: 1 } },
+        { offset: "-1" }, { offset: "x" }, { offset: "99999999999999999999" },
+        { limit: "1", offset: "1 OR 1=1" }, { limit: "x", offset: "y" } ].each do |params|
+        get "/api/tracks", params: params
+
+        assert_response :bad_request, "expected 400 for #{params.inspect}"
+        assert_match(/must be a whole number/, response.parsed_body["error"])
+      end
+
+      get "/api/tracks", params: { limit: "1000", offset: "0" }
+      assert_response :success
+    end
+
     test "index does not expose file system paths" do
       create_track
 

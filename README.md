@@ -40,7 +40,7 @@ All responses are JSON unless noted.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/tracks` | List all tracks: `id`, `title`, `artist`, `album`, `format`, `dash_url` (`null` until converted). |
+| `GET` | `/api/tracks` | List all tracks, ordered by `id`: `id`, `title`, `artist`, `album`, `format`, `dash_url` (`null` until converted). Optional `limit` (1 to 1000) and `offset` (0 or more) select a page; see below. |
 | `POST` | `/api/tracks/rescan` | Start a rescan of the music directory in the background. Only one scan runs at a time. |
 | `POST` | `/api/prepare-dash` | Queue the conversion of a track. Body: `{"track": {"track_id": 1}}`. Returns `{"status": "processing", ...}`, or the `ready` status if the track is already converted. `400` without a track id, `404` for an unknown track, `503` if the job queue is unreachable. |
 | `GET` | `/api/status/:id` | Conversion status of a track: `{"status": "not_started"}`, `{"status": "processing", "started_at": ...}`, `{"status": "error", "error": ...}` or `{"status": "ready", "url": "/dash/<slug>/manifest.mpd"}`. |
@@ -61,6 +61,20 @@ curl -X POST http://localhost:8080/api/prepare-dash \
   -H 'Content-Type: application/json' -d '{"track": {"track_id": 1}}'
 curl http://localhost:8080/api/status/1
 ```
+
+### Pagination
+
+`GET /api/tracks` returns the whole library by default. For a large library
+pass `limit`, `offset` or both to read it a page at a time:
+
+```sh
+curl 'http://localhost:8080/api/tracks?limit=100&offset=200'
+```
+
+The response body has the same shape (a JSON array of tracks). When either
+parameter is given, the `X-Total-Count` response header carries the number of
+tracks in the library. A value that is not a whole number in the allowed range
+is answered with `400`.
 
 ### Authentication
 

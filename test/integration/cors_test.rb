@@ -8,6 +8,14 @@ class CorsTest < ActionDispatch::IntegrationTest
     assert_equal "*", response.headers["Access-Control-Allow-Origin"]
   end
 
+  test "the total of a paginated track list is readable across origins" do
+    get "/api/tracks", params: { limit: 1 }, headers: { "Origin" => "https://player.example.com" }
+
+    assert_response :success
+    assert_equal "0", response.headers["X-Total-Count"]
+    assert_match(/X-Total-Count/i, response.headers["Access-Control-Expose-Headers"])
+  end
+
   test "preflight requests are answered for the methods the API uses" do
     process :options, "/api/prepare-dash", headers: {
       "Origin" => "https://player.example.com",

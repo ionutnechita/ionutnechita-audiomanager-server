@@ -18,6 +18,8 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
 
     resource "*",
       headers: :any,
-      methods: [ :get, :post, :options, :head ]
+      methods: [ :get, :post, :options, :head ],
+      # Lets a player on another origin read the size of a paginated track list
+      expose: [ "X-Total-Count" ]
   end
 end
