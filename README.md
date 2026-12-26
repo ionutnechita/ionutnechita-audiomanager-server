@@ -139,7 +139,7 @@ Environment variables, all optional unless noted:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MUSIC_DIR` | `music_library/` in the app | Directory that is scanned for audio files. A relative path is taken from the application directory, whatever directory the process is started from. |
-| `DASH_DIR` | `public/dash/` in the app | Directory the converted tracks are written to and served from. |
+| `DASH_DIR` | `public/dash/` in the app | Directory the converted tracks are written to and served from. A relative path is taken from the application directory as well. |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg executable used for conversions. |
 | `FFPROBE_PATH` | `ffprobe` | ffprobe executable used to read tags. |
 | `FFMPEG_TIMEOUT` | `3600` | Seconds a conversion may run before ffmpeg is killed and the track is marked as failed. |

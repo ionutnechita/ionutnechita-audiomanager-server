@@ -23,6 +23,21 @@ class DashFilesTest < ActionDispatch::IntegrationTest
     assert_equal "2345", response.body
   end
 
+  test "a relative DASH directory is looked up in the application, whatever the working directory" do
+    Rails.configuration.dash_config.dash_dir = Pathname.new(@dash_dir).relative_path_from(Rails.root).to_s
+    write_dash_file("song-mp3/manifest.mpd", "<MPD/>")
+    track = create_track
+
+    # Where the files are served from is where the conversion puts them.
+    Dir.chdir(@tmp_root) do
+      assert track.dash_ready?
+      get "/dash/song-mp3/manifest.mpd"
+    end
+
+    assert_response :success
+    assert_equal "<MPD/>", response.body
+  end
+
   test "responds with 404 for a missing file" do
     get "/dash/nope/manifest.mpd"
 

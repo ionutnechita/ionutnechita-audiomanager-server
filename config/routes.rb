@@ -32,7 +32,9 @@ Rails.application.routes.draw do
   # the DASH directory only (no "..", no absolute paths), sets the Content-Type
   # from the extension and supports HEAD and Range requests.
   get "/dash/*path", format: false, to: proc { |env|
-    files = Rack::Files.new(Rails.configuration.dash_config.dash_dir.to_s)
+    # A relative DASH directory is relative to the application directory, as
+    # it is for the conversion that writes the files.
+    files = Rack::Files.new(Rails.root.join(Rails.configuration.dash_config.dash_dir).to_s)
     status, headers, body = files.call(env.merge("PATH_INFO" => env["PATH_INFO"].delete_prefix("/dash")))
     # Answer misses here instead of letting the router cascade to a routing error.
     headers.delete("x-cascade")

@@ -60,12 +60,13 @@ config.segment_duration = 4
   end
 end
 
-# Ensure necessary directories exist
-FileUtils.mkdir_p(config.dash_dir) unless Dir.exist?(config.dash_dir)
-# A relative music directory is relative to the application directory, not
-# to wherever the process was started from (see Track.absolute_path)
-music_dir = Rails.root.join(config.music_dir)
-FileUtils.mkdir_p(music_dir) unless Dir.exist?(music_dir)
+# Ensure necessary directories exist. A relative directory is relative to the
+# application directory, not to wherever the process was started from (see
+# Track.absolute_path).
+[ config.dash_dir, config.music_dir ].each do |dir|
+  dir = Rails.root.join(dir)
+  FileUtils.mkdir_p(dir) unless Dir.exist?(dir)
+end
 
 Rails.logger.info "DASH Config: Music dir: #{config.music_dir}"
 Rails.logger.info "DASH Config: DASH dir: #{config.dash_dir}"
